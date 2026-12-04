@@ -21,9 +21,13 @@ const RESCAN_MS = 60
 // Zapasowy odczyt, gdy `fs.watch` przegapi zdarzenie (sieciowy dysk, uśpienie).
 const POLL_MS = 5000
 
-// Wybór sceny: sesja agenta, który ostatnio zmienił stan w Orca, potem pracująca, potem najnowsza.
-export function pickScene(scenes: readonly OrcaScene[], lastSession: string | null): OrcaScene | null {
-  const live = scenes.filter(scene => !scene.ended)
+// Wybór sceny spośród sesji obszaru roboczego na wierzchu Orca (`workspace`: id sesji jego agentów):
+// sesja agenta, który ostatnio zmienił stan w Orca, potem pracująca, potem najnowsza. Scena innego
+// obszaru nie trafia ani do panelu, ani na pasek stanu, choćby jej agent ruszył się ostatni; bez sceny
+// tego obszaru nie ma sceny.
+export function pickScene(scenes: readonly OrcaScene[], lastSession: string | null, workspace: ReadonlySet<string>): OrcaScene | null {
+  const here = (id: string | null) => id !== null && workspace.has(id)
+  const live = scenes.filter(scene => !scene.ended && (here(scene.session) || here(scene.orcaSession)))
   const own = lastSession === null ? undefined : live.find(scene => scene.session === lastSession || scene.orcaSession === lastSession)
   if (own !== undefined) return own
   const sorted = [...live].sort((a, b) => Number(b.working) - Number(a.working) || b.at - a.at)
@@ -76,8 +80,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     return scenes
   }
 
+  // Id sesji agentów obszaru roboczego na wierzchu (`agents.list`, `agent:read`). Zmianę obszaru worker
+  // widzi przy następnym odczycie (zapasowy co `POLL_MS`), bo `workspace.changed` wymaga
+  // `workspace:read`. Bez odpowiedzi Orca obszar jest nieznany, więc żadnej sceny: pusta kuźnia, nie cudza.
+  async function workspaceSessions(): Promise<Set<string>> {
+    try {
+      const { agents } = await orca.host.call('agents.list')
+      return new Set(agents.flatMap(agent => (agent.sessionId ? [agent.sessionId] : [])))
+    } catch (error) {
+      orca.log(`agenci obszaru roboczego: ${String(error)}`)
+      return new Set<string>()
+    }
+  }
+
   async function refresh(): Promise<void> {
-    const scene = pickScene(await readScenes(), lastSession)
+    const scene = pickScene(await readScenes(), lastSession, await workspaceSessions())
     const next: Kuznia = { scene, agentWorking: [...working.values()].some(Boolean) }
     const text = JSON.stringify(next)
     if (text === sent) return

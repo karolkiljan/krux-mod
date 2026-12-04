@@ -753,8 +753,11 @@ async function writeOrcaScene($: EngineInterface, ended = false): Promise<void> 
   const scene = await orcaScene($, ended)
   const key = orcaSceneKey(scene)
   if (key === orcaWritten) return
-  orcaWritten = key
+  // Klucz stoi tylko za udanym zapisem: w trakcie zapisu i po błędzie treść pliku jest nieznana,
+  // więc następna zmiana pisze go od nowa.
+  orcaWritten = ''
   await $.fs.write(file, orcaSceneText(scene))
+  orcaWritten = key
 }
 
 function orcaSoon($: EngineInterface): void {

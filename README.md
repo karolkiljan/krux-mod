@@ -113,7 +113,7 @@ Okna zgody na narzędzia obsługuje silnik Claude Code. Mod nie podłącza `tool
 Repo jest też dwoma pluginami [Orca](https://github.com/stablyai/orca), osobnymi od moda:
 
 - **`orca/motyw`: Krux: kopalnia.** Motyw aplikacji i terminala w kolorach palety moda: ciemna skała, zielona skóra orka, iskra z paleniska. Wymaga Orca `>=1.4.246`. Sam plik danych, bez kodu; instalacja nie wymaga zgody.
-- **Korzeń repo (`orca-plugin.json`): Krux: kuźnia.** Panel boczny z tym samym pokojem i hordą co pas nad promptem oraz żywą kopalnią pod nim, a na pasku stanu czynność Kruxa. Rysuje go ten sam kod płótna (`hooks/forge.ts`, `hooks/mine.ts`) co Desktop, jako SVG. Scenę podaje mod: w sesji Claude Code uruchomionej z Orca zapisuje plik sceny po zmianie stanu kuźni (`hooks/orca.ts`), a worker pluginu czyta katalog `~/.claude/krux-mod/orca/` i wybiera sesję agenta, który ostatnio ruszył się w Orca. Bez pliku sceny (inny agent, mod wyłączony) kuźnia pokazuje sam stan pracy agenta. Wymaga Orca `>=1.4.248`.
+- **Korzeń repo (`orca-plugin.json`): Krux: kuźnia.** Panel boczny z tym samym pokojem i hordą co pas nad promptem oraz żywą kopalnią pod nim, a na pasku stanu czynność Kruxa. Rysuje go ten sam kod płótna (`hooks/forge.ts`, `hooks/mine.ts`) co Desktop, jako SVG. Scenę podaje mod: w sesji Claude Code uruchomionej z Orca zapisuje plik sceny po zmianie stanu kuźni (`hooks/orca.ts`), a worker pluginu czyta katalog `~/.claude/krux-mod/orca/` i spośród sesji agentów obszaru roboczego na wierzchu Orca wybiera sesję agenta, który ostatnio ruszył się w Orca; scena innego obszaru roboczego do kuźni nie trafia. Bez pliku sceny tego obszaru (inny agent, mod wyłączony) kuźnia pokazuje sam stan pracy agenta. Wymaga Orca `>=1.4.248`.
 
 Instalacja kuźni bezpośrednio z repozytorium:
 
@@ -121,7 +121,7 @@ Instalacja kuźni bezpośrednio z repozytorium:
 orca plugin install karolkiljan/krux-mod --ref main --json
 ```
 
-`--ref main` wskazuje gałąź do instalacji i aktualizacji. Pierwsza komenda kuźni kończy się `approval_required` (kod wyjścia `3`) i niczego nie instaluje. Orca pokaże wydawcę, repozytorium, zakres dostępu oraz komendę z `--approve <fingerprint>`; po przejrzeniu tych danych i wyrażeniu zgody Morra uruchomi dokładnie wskazaną komendę. Zgoda obejmuje kod `trusted-worker` działający z dostępem konta użytkownika na hoście Orca, zdarzenia `agent.status.changed` (`agent:read`), panel, komendę i pasek stanu. Worker tworzy i obserwuje `~/.claude/krux-mod/orca/`, czyta pliki sceny moda i usuwa zakończone pliki starsze niż 24 godziny.
+`--ref main` wskazuje gałąź do instalacji i aktualizacji. Pierwsza komenda kuźni kończy się `approval_required` (kod wyjścia `3`) i niczego nie instaluje. Orca pokaże wydawcę, repozytorium, zakres dostępu oraz komendę z `--approve <fingerprint>`; po przejrzeniu tych danych i wyrażeniu zgody Morra uruchomi dokładnie wskazaną komendę. Zgoda obejmuje kod `trusted-worker` działający z dostępem konta użytkownika na hoście Orca, zdarzenia `agent.status.changed` i listę agentów obszaru roboczego na wierzchu (`agents.list`) z `agent:read`, panel, komendę i pasek stanu. Worker tworzy i obserwuje `~/.claude/krux-mod/orca/`, czyta pliki sceny moda i usuwa zakończone pliki starsze niż 24 godziny.
 
 Aktualizacja kuźni z gałęzi `main`:
 
