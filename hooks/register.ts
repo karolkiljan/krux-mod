@@ -32,6 +32,8 @@ import type { ForgeProps } from './forge'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, ROOM_ROWS, forgeColumns } from './sprites'
 import { drawHeadless, headless, svgOf } from './vector'
 import type { Headless } from './vector'
+import { ORCA_SCENE_DEBOUNCE, ORCA_SCENE_VERSION, orcaSceneFile, orcaSceneKey, orcaSceneText } from './orca'
+import type { OrcaScene } from './orca'
 import {
   DEFAULT_MODES,
   HELP,
@@ -693,6 +695,76 @@ async function deskArt($: EngineInterface, site: string, props: ForgeProps, alt:
   return { source: svgOf(tree, DESK_CELL).source, alt }
 }
 
+// Most do Orca (`orca.ts`): w sesji uruchomionej z Orca (`ORCA_APP_VERSION`) plik sceny pod
+// katalogiem domowym, który czyta plugin Orca z korzenia repo. `undefined`: jeszcze nie sprawdzone.
+// Zapis idzie po zmianie atomów sceny (`state.set`), zebranej w jeden po `ORCA_SCENE_DEBOUNCE` ms,
+// i tylko przy innej treści niż ostatnio; poza Orca nic nie pisze.
+let orcaFile: string | null | undefined
+let orcaWritten = ''
+let orcaTimer: Timer | null = null
+
+function orcaReset(): void {
+  orcaFile = undefined
+  orcaWritten = ''
+}
+
+async function orcaTarget($: EngineInterface): Promise<string | null> {
+  if (orcaFile === undefined) {
+    const inOrca = await $.env.get('ORCA_APP_VERSION')
+    const home = await $.env.get('HOME')
+    orcaFile = inOrca && home ? orcaSceneFile(home, await $.session.id()) : null
+  }
+  return orcaFile
+}
+
+async function orcaScene($: EngineInterface, ended: boolean): Promise<OrcaScene> {
+  const now = await read($, modes)
+  const work = await read($, activity)
+  const scene = await read($, crew)
+  const faces = await read($, moods)
+  const red = (await read($, board)).test?.ok === false
+  return {
+    v: ORCA_SCENE_VERSION,
+    session: await $.session.id(),
+    root: await $.session.root(),
+    orcaSession: (await $.env.get('ORCA_AGENT_SESSION_ID')) ?? null,
+    on: now.persona && now.animacje,
+    working: work !== null,
+    activity: work,
+    strikes: await read($, strikes),
+    total: await read($, sessionStrikes),
+    moods: faces,
+    members: await liveMembers($, scene.members),
+    held: scene.bubble,
+    cues: scene.cues ?? [],
+    waiting: (await read($, waiting)) > 0,
+    still: await read($, still),
+    red,
+    ...blessedOf(await read($, lore)),
+    backdrop: backdropValues({ working: work !== null, red, mood: faces.faces.Krux }),
+    ended,
+    at: await $.clock.now(),
+  }
+}
+
+async function writeOrcaScene($: EngineInterface, ended = false): Promise<void> {
+  const file = await orcaTarget($)
+  if (file === null) return
+  const scene = await orcaScene($, ended)
+  const key = orcaSceneKey(scene)
+  if (key === orcaWritten) return
+  orcaWritten = key
+  await $.fs.write(file, orcaSceneText(scene))
+}
+
+function orcaSoon($: EngineInterface): void {
+  if (orcaFile === null || orcaTimer !== null) return
+  orcaTimer = $.clock.after(ORCA_SCENE_DEBOUNCE, async () => {
+    orcaTimer = null
+    await writeOrcaScene($).catch(error => $.ui.log(`most do Orca: ${String(error)}`, { to: 'debug' }))
+  })
+}
+
 async function journalShown($: EngineInterface, surface: string): Promise<boolean> {
   if (surface !== GRID_SURFACE) return false
   const now = await read($, modes)
@@ -883,6 +955,21 @@ export const register: Register = on => {
       $.ui.log(`nie zarejestrować /krux: ${String(error)}`)
     }
     refreshSessionLater($)
+    orcaReset()
+    orcaSoon($)
+    return next(e)
+  })
+
+  // Most do Orca: zmiana atomu sceny zapisuje plik sceny (w sesji spoza Orca nic).
+  on('state.set', { plugin: 'krux-mod', key: ['modes', 'activity', 'strikes', 'sessionStrikes', 'still', 'lore', 'mood', 'crew', 'waiting', 'board'] }, async ($, e, next) => {
+    const result = await next(e)
+    orcaSoon($)
+    return result
+  })
+
+  // Koniec sesji: plik sceny dostaje `ended`, więc panel Orca ją pomija.
+  on('session.end', async ($, e, next) => {
+    if (orcaFile !== undefined && orcaFile !== null) await writeOrcaScene($, true).catch(error => $.ui.log(`most do Orca: ${String(error)}`, { to: 'debug' }))
     return next(e)
   })
 
@@ -897,6 +984,9 @@ export const register: Register = on => {
     // Motyw nie wraca sam po wznowieniu ani po rozwidleniu: przy włączonym trybie stawiamy go od nowa.
     if ((await read($, modes)).tlo) await syncBackdrop($, true)
     refreshSessionLater($, true)
+    // Nowe id sesji po `clear/resume/fork`: plik sceny liczy się od nowa.
+    orcaReset()
+    orcaSoon($)
     return next(e)
   })
 

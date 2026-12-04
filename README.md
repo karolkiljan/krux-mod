@@ -108,11 +108,46 @@ Nowe sceny paska:
 
 Okna zgody na narzędzia obsługuje silnik Claude Code. Mod nie podłącza `tool.check` ani nie animuje oczekiwania na zgodę.
 
+## Orca
+
+Repo jest też dwoma pluginami [Orca](https://github.com/stablyai/orca), osobnymi od moda:
+
+- **`orca/motyw`: Krux: kopalnia.** Motyw aplikacji i terminala w kolorach palety moda: ciemna skała, zielona skóra orka, iskra z paleniska. Wymaga Orca `>=1.4.246`. Sam plik danych, bez kodu; instalacja nie wymaga zgody.
+- **Korzeń repo (`orca-plugin.json`): Krux: kuźnia.** Panel boczny z tym samym pokojem i hordą co pas nad promptem oraz żywą kopalnią pod nim, a na pasku stanu czynność Kruxa. Rysuje go ten sam kod płótna (`hooks/forge.ts`, `hooks/mine.ts`) co Desktop, jako SVG. Scenę podaje mod: w sesji Claude Code uruchomionej z Orca zapisuje plik sceny po zmianie stanu kuźni (`hooks/orca.ts`), a worker pluginu czyta katalog `~/.claude/krux-mod/orca/` i wybiera sesję agenta, który ostatnio ruszył się w Orca. Bez pliku sceny (inny agent, mod wyłączony) kuźnia pokazuje sam stan pracy agenta. Wymaga Orca `>=1.4.248`.
+
+Instalacja kuźni bezpośrednio z repozytorium:
+
+```bash
+orca plugin install karolkiljan/krux-mod --ref main --json
+```
+
+`--ref main` wskazuje gałąź do instalacji i aktualizacji. Pierwsza komenda kuźni kończy się `approval_required` (kod wyjścia `3`) i niczego nie instaluje. Orca pokaże wydawcę, repozytorium, zakres dostępu oraz komendę z `--approve <fingerprint>`; po przejrzeniu tych danych i wyrażeniu zgody Morra uruchomi dokładnie wskazaną komendę. Zgoda obejmuje kod `trusted-worker` działający z dostępem konta użytkownika na hoście Orca, zdarzenia `agent.status.changed` (`agent:read`), panel, komendę i pasek stanu. Worker tworzy i obserwuje `~/.claude/krux-mod/orca/`, czyta pliki sceny moda i usuwa zakończone pliki starsze niż 24 godziny.
+
+Aktualizacja kuźni z gałęzi `main`:
+
+```bash
+orca plugin update karolkiljan.krux-kuznia --json
+```
+
+Opcjonalna instalacja samego motywu z podkatalogu repozytorium:
+
+```bash
+orca plugin install https://github.com/karolkiljan/krux-mod/tree/main/orca/motyw --json
+```
+
+Motyw nie uruchamia kodu ani nie prosi o zgodę. Aktualizacja:
+
+```bash
+orca plugin update karolkiljan.krux-motyw --json
+```
+
+Persona, kotwica głosu i horda zostają w modzie: Orca nie dotyka promptu.
+
 ## Granice
 
 Poprawność, bezpieczeństwo i wymagany format wyprzedzają głos. Liczby, wersje, ścieżki, komendy i komunikaty błędów idą dosłownie. Kod, JSON, commit messages i opisy PR pozostają neutralne. Przed ruchem nieodwracalnym Krux przechodzi na pełne zdania: warunek, skutek, droga odwrotu.
 
-Mod to kod uruchamiany z uprawnieniami użytkownika. Ten czyta trzy pliki z `voice/`, ustawienia (`prefersReducedMotion`), listę komend, historię sesji (`$.session.messages`, do odtworzenia kroniki i tablicy po wznowieniu), zużycie kontekstu i limitów (`$.session.usage`), listę agentów (`$.agent.list`) oraz katalog projektu i id sesji (`$.session.root`, `$.session.id`, klucz i właściciel pamięci hordy). Uruchamia do pięciu komend, wszystkich tylko do odczytu: `git status` (stan repo), `git log -n 10` (ostatnie commity), `git diff --check` i `git diff --cached --check` (białe znaki w drzewie roboczym i indeksie) oraz `git rev-list @{upstream}..HEAD` (niewypchnięte commity, gdy repo ma upstream); każda z `-c core.fsmonitor=false`, więc nie uruchamia komendy zapisanej w `.git/config` repo. Rejestruje jedno narzędzie dla modelu, `mcp__krux-mod__watki`: otwarte wątki tablicy, trzymane w stanie sesji. Dostarcza 6 typów subagentów (`agents/*.md`); uruchamia je model, gdy wyśle kumpla, z narzędziami z ich definicji i zgodami silnika, a ich opisy (razem do 700 znaków) stoją na liście typów narzędzia `Agent`. Pisze wyłącznie do własnego magazynu `$.store` i stanu sesji. W magazynie leżą tryby i pamięć hordy: pod kluczem `memory.<ścieżka projektu>` liczby z kroniki dwóch ostatnich sesji w tym projekcie (testy, budowanie, commity, rozbiórki, edycje) i nazwa ostatniego padłego testu. Nie wysyła niczego poza sesję. Koszt kontekstu: opisy skilla `krux-horda` i 6 typów subagentów to ~563 tokeny w każdej sesji (`claude --plugin-dir . plugin details krux-mod`, sekcja „Projected token cost”). Ten pomiar nie liczy tekstów moda: persona (`voice/persona.md`, ok. 8,9 tys. znaków) w prompcie systemowym każdej sesji, kotwica głosu w każdej turze (648 znaków co 6. turę i po dryfie, inaczej 195), a przy trybach `konkret` i `flow` po ok. 500 znaków; do tego opis narzędzia `watki`. Przy 2,5–3 znakach polszczyzny na token persona to szacunkowo 3–3,5 tys. tokenów. Pełna lista tego, co mod czyta i uruchamia: `claude plugin validate .`; inwentarz komponentów: `claude --plugin-dir . plugin details krux-mod`.
+Mod to kod uruchamiany z uprawnieniami użytkownika. Ten czyta trzy pliki z `voice/`, ustawienia (`prefersReducedMotion`), listę komend, historię sesji (`$.session.messages`, do odtworzenia kroniki i tablicy po wznowieniu), zużycie kontekstu i limitów (`$.session.usage`), listę agentów (`$.agent.list`) oraz katalog projektu i id sesji (`$.session.root`, `$.session.id`, klucz i właściciel pamięci hordy). Uruchamia do pięciu komend, wszystkich tylko do odczytu: `git status` (stan repo), `git log -n 10` (ostatnie commity), `git diff --check` i `git diff --cached --check` (białe znaki w drzewie roboczym i indeksie) oraz `git rev-list @{upstream}..HEAD` (niewypchnięte commity, gdy repo ma upstream); każda z `-c core.fsmonitor=false`, więc nie uruchamia komendy zapisanej w `.git/config` repo. Rejestruje jedno narzędzie dla modelu, `mcp__krux-mod__watki`: otwarte wątki tablicy, trzymane w stanie sesji. Dostarcza 6 typów subagentów (`agents/*.md`); uruchamia je model, gdy wyśle kumpla, z narzędziami z ich definicji i zgodami silnika, a ich opisy (razem do 700 znaków) stoją na liście typów narzędzia `Agent`. Pisze do własnego magazynu `$.store` i stanu sesji, a w sesji uruchomionej z Orca (zmienna `ORCA_APP_VERSION`) także jeden plik sceny na sesję, `~/.claude/krux-mod/orca/<id sesji>.json` (most do Orca, niżej); czyta do tego zmienne `ORCA_APP_VERSION`, `ORCA_AGENT_SESSION_ID` i `HOME`. W magazynie leżą tryby i pamięć hordy: pod kluczem `memory.<ścieżka projektu>` liczby z kroniki dwóch ostatnich sesji w tym projekcie (testy, budowanie, commity, rozbiórki, edycje) i nazwa ostatniego padłego testu. Nie wysyła niczego poza sesję. Koszt kontekstu: opisy skilla `krux-horda` i 6 typów subagentów to ~563 tokeny w każdej sesji (`claude --plugin-dir . plugin details krux-mod`, sekcja „Projected token cost”). Ten pomiar nie liczy tekstów moda: persona (`voice/persona.md`, ok. 8,9 tys. znaków) w prompcie systemowym każdej sesji, kotwica głosu w każdej turze (648 znaków co 6. turę i po dryfie, inaczej 195), a przy trybach `konkret` i `flow` po ok. 500 znaków; do tego opis narzędzia `watki`. Przy 2,5–3 znakach polszczyzny na token persona to szacunkowo 3–3,5 tys. tokenów. Pełna lista tego, co mod czyta i uruchamia: `claude plugin validate .`; inwentarz komponentów: `claude --plugin-dir . plugin details krux-mod`.
 
 ## Rozwój
 
@@ -122,7 +157,12 @@ claude plugin test .
 node --test tests/scripts-regression.mjs
 tsc -p .
 git diff --check
+orca plugin validate .
+orca plugin validate orca/motyw
+tsc -p orca
 ```
+
+`tsc -p orca` wymaga typów z `orca plugin types .` (`.orca/`) i typów silnika z `.claude-plugin/types/`.
 
 `tsconfig.json` rozszerza konfigurację i typy silnika z `.claude-plugin/types/`, które kładzie pierwsze `claude --plugin-dir .`; bez nich `tsc` kończy się błędem TS5083 i niczego nie zapisuje (`noEmit`).
 
