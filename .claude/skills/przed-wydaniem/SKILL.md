@@ -14,7 +14,12 @@ node --test tests/scripts-regression.mjs
 npx -p typescript@5 tsc -p .
 git diff --check
 claude plugin tag --dry-run .
+orca plugin validate . --json
+orca plugin validate orca/motyw --json
+npx -p typescript@5 tsc -p orca
 ```
+
+Trójka na końcu to pluginy Orca (`orca-plugin.json` w korzeniu i `orca/motyw/`). `tsc -p orca` wymaga `.orca/` z `orca plugin types .`. Wersję pluginu Orca podbija się osobno, w `orca-plugin.json` i `orca/motyw/orca-plugin.json`.
 
 `--strict` traktuje ostrzeżenia jak błędy, tak jak każe krok „Validate” w docs publikacji. `plugin tag --dry-run` (po commicie wydania, bo brudne drzewo odrzuca) sprawdza, że drzewo jest czyste, tag jeszcze nie istnieje, a wersja z `plugin.json` zgadza się z wpisem marketplace (wpis wersji nie ma, więc rozstrzyga manifest). Sam tag (`claude plugin tag . --push`, nazwa `krux-mod--v<wersja>`) jest potrzebny dopiero wtedy, gdy inny plugin zadeklaruje zakres wersji na ten; do tego czasu wystarcza próba.
 

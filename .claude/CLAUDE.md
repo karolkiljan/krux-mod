@@ -20,6 +20,7 @@ scripts/                                       act-sheet (arkusz klatek), voice-
 benchmarks/                                    surowe przebiegi benchu, tylko lokalnie (`.gitignore`); archiwa na gałęziach `bench/voice-bench` i `bench/straznik-horda-dryf`
 docs/research/, docs/adr/, docs/plans/         źródła zmian głosu, decyzje trudne do cofnięcia, plany gałęzi
 CONTEXT.md                                     słownik głosu, hordy i strażnika
+orca-plugin.json, orca/                        plugin Orca „Krux: kuźnia” (panel z pokojem i kopalnią, pasek stanu, worker czytający plik sceny z `hooks/orca.ts`); `orca/motyw/` to osobny plugin z motywem
 ```
 
 ## Zasady przekrojowe

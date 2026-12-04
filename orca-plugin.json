@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 2,
+  "id": "krux-kuznia",
+  "name": "Krux: kuźnia",
+  "version": "0.1.0",
+  "description": "Kuźnia moda Krux w Orca: pokój z Kruxem i hordą oraz żywa kopalnia w panelu bocznym, stan roboty na pasku. Scenę podaje mod Krux z sesji Claude Code uruchomionej w Orca.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "orca/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "kuznia",
+        "title": "Kuźnia Kruxa",
+        "icon": "hammer",
+        "entry": "orca/kuznia/panel.ts"
+      }
+    ],
+    "commands": [
+      {
+        "id": "krux.panel",
+        "title": "Krux: pokaż kuźnię",
+        "action": "sidebar.right.toggle"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "krux",
+        "text": "Krux czuwać",
+        "icon": "hammer",
+        "tooltip": "Kuźnia Kruxa",
+        "command": "krux.panel"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    }
+  ]
+}
