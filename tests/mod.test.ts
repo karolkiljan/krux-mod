@@ -6,6 +6,7 @@ import type { KruxCrew, KruxJournal, KruxLore } from '../types'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
 import type { StageScene } from '../hooks/sprites'
 import { replay } from '../hooks/lore'
+import { orcaSceneFile, parseOrcaScene } from '../hooks/orca'
 import { MATES, ROSTER } from '../hooks/roster'
 import { COMPACT_NOTE, FORMAT_HINT, LENGTH_HINT, RISK_HINT, VOICE_ANCHOR, VOICE_SHORT } from '../hooks/voice'
 
@@ -3365,4 +3366,59 @@ test('the audit mode asks a small model about the answer and sends unsupported s
   expect(invented.block).toBe(undefined)
   const chat = await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Hej, co dziś kopać?' }) as { block?: string }
   expect([chat.block, prompts.length]).toEqual([undefined, 2])
+})
+
+// Most do Orca: plik sceny tylko w sesji uruchomionej z Orca, jeden zapis na zmianę treści.
+function orcaWrites(on: On): { path: string; text: string }[] {
+  const writes: { path: string; text: string }[] = []
+  on('fs.write', ($, e) => {
+    writes.push({ path: String(e.path), text: String(e.text) })
+    return { value: undefined }
+  })
+  on('session.end', () => ({ sessionId: 's1' }))
+  return writes
+}
+
+test('in an Orca session the scene goes to a file under home after the state settles, once per change', async ($, on) => {
+  const clock = engine(on, new Map())
+  mock.env(on, { ORCA_APP_VERSION: '1.4.287', HOME: '/home/morra/', ORCA_AGENT_SESSION_ID: 'orca-7' })
+  const writes = orcaWrites(on)
+  await start($, clock)
+  await clock.advance(200)
+  expect(writes.length).toBe(1)
+  expect(writes[0]!.path).toBe('/home/morra/.claude/krux-mod/orca/s1.json')
+  const first = parseOrcaScene(writes[0]!.text)
+  expect(first?.session).toBe('s1')
+  expect(first?.orcaSession).toBe('orca-7')
+  expect(first?.working).toBe(false)
+  expect(first?.ended).toBe(false)
+  await $.turn.start({ text: 'czytaj', turnId: 't1' })
+  await $.tool.call({ tool: 'Read', file_path: '/repo/src/app.ts' })
+  await clock.advance(200)
+  const working = writes.map(write => parseOrcaScene(write.text)).filter(scene => scene?.working === true)
+  expect(working.length > 0).toBe(true)
+  expect(working.at(-1)?.activity?.scene).toBe('read')
+  const count = writes.length
+  await clock.advance(1000)
+  expect(writes.length).toBe(count)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1', resume: { id: 's1' } })
+  expect(parseOrcaScene(writes.at(-1)!.text)?.ended).toBe(true)
+})
+
+test('outside Orca the bridge writes nothing', async ($, on) => {
+  const clock = engine(on, new Map())
+  mock.env(on, { HOME: '/home/morra' })
+  const writes = orcaWrites(on)
+  await start($, clock)
+  await $.turn.start({ text: 'czytaj', turnId: 't1' })
+  await $.tool.call({ tool: 'Read', file_path: '/repo/src/app.ts' })
+  await clock.advance(1000)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1', resume: { id: 's1' } })
+  expect(writes.length).toBe(0)
+})
+
+test('a scene file from another version or broken is no scene', () => {
+  expect(parseOrcaScene('{')).toBe(null)
+  expect(parseOrcaScene('{"v":2,"session":"s","at":1,"moods":{}}')).toBe(null)
+  expect(orcaSceneFile('/h', 'a/b c')).toBe('/h/.claude/krux-mod/orca/a_b_c.json')
 })

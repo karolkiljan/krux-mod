@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "base": "dark",
+  "tokens": {
+    "--background": "#14110f",
+    "--editor-surface": "#14110f",
+    "--card": "#0f0d0b",
+    "--popover": "#1d1814",
+    "--primary": "#5c9e3a",
+    "--secondary": "#2b241c",
+    "--muted": "#1a1512",
+    "--accent": "#241e18",
+    "--border": "#3b2a1c",
+    "--input": "#3b2a1c",
+    "--sidebar": "#0f0d0b",
+    "--sidebar-border": "#3b2a1c",
+    "--foreground": "#f0e6c8",
+    "--popover-foreground": "#f0e6c8",
+    "--primary-foreground": "#0f0d0b",
+    "--secondary-foreground": "#e8d9a8",
+    "--muted-foreground": "#a39a88",
+    "--accent-foreground": "#f0e6c8",
+    "--ring": "#ff8a1c",
+    "--sidebar-foreground": "#e8d9a8"
+  },
+  "tokenColors": [
+    {
+      "scope": ["comment", "punctuation.definition.comment", "string.comment"],
+      "settings": { "foreground": "#8a847e", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["keyword", "storage", "storage.type", "keyword.operator.new", "punctuation.section.embedded"],
+      "settings": { "foreground": "#ff8a1c" }
+    },
+    {
+      "scope": ["string", "string.quoted", "string.template", "markup.inline.raw"],
+      "settings": { "foreground": "#8fc46a" }
+    },
+    {
+      "scope": ["constant", "constant.numeric", "constant.language", "variable.other.enummember", "support.constant"],
+      "settings": { "foreground": "#e8b23c" }
+    },
+    {
+      "scope": ["entity.name.function", "support.function", "meta.function-call"],
+      "settings": { "foreground": "#ffd447" }
+    },
+    {
+      "scope": ["entity.name.type", "entity.name.class", "support.type", "support.class", "entity.other.inherited-class"],
+      "settings": { "foreground": "#8ec5ff" }
+    },
+    {
+      "scope": ["variable", "meta.property-name", "variable.other.property", "support.variable"],
+      "settings": { "foreground": "#e8d9a8" }
+    },
+    {
+      "scope": ["entity.name.tag", "meta.tag"],
+      "settings": { "foreground": "#5c9e3a" }
+    },
+    {
+      "scope": ["entity.other.attribute-name"],
+      "settings": { "foreground": "#c9a227" }
+    },
+    {
+      "scope": ["invalid", "invalid.illegal", "markup.deleted"],
+      "settings": { "foreground": "#e0322b" }
+    },
+    {
+      "scope": ["markup.inserted"],
+      "settings": { "foreground": "#5c9e3a" }
+    },
+    {
+      "scope": ["markup.heading", "markup.bold"],
+      "settings": { "foreground": "#ff8a1c", "fontStyle": "bold" }
+    }
+  ]
+}

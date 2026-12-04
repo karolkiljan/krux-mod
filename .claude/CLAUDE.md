@@ -16,10 +16,11 @@ types/index.d.ts                               kontrakt `$.state` (`krux-mod.*`)
 tests/*.test.ts                                testy `claude plugin test`
 tests/scripts-regression.mjs                   testy skryptów i plików `agents/`
 evals/                                         evale `claude plugin eval` dla skilla `krux-horda` (wyniki w `evals/results/`, ignorowane)
-scripts/                                       act-sheet (arkusz klatek), voice-bench i bench-compare (pomiar głosu), tui-shot.py (zrzut ekranu)
+scripts/                                       act-sheet (arkusz klatek), voice-bench i bench-compare (pomiar głosu), tui-shot.py (zrzut ekranu), orca-test.mjs (testy pluginu Orca)
 benchmarks/                                    surowe przebiegi benchu, tylko lokalnie (`.gitignore`); archiwa na gałęziach `bench/voice-bench` i `bench/straznik-horda-dryf`
 docs/research/, docs/adr/, docs/plans/         źródła zmian głosu, decyzje trudne do cofnięcia, plany gałęzi
 CONTEXT.md                                     słownik głosu, hordy i strażnika
+orca-plugin.json, orca/                        plugin Orca „Krux: kuźnia” (panel z pokojem i kopalnią, pasek stanu, worker czytający plik sceny z `hooks/orca.ts`); `orca/motyw/` to osobny plugin z motywem; testy `orca/*.test.mts` przez `node scripts/orca-test.mjs`
 ```
 
 ## Zasady przekrojowe
