@@ -17,6 +17,7 @@ import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps, StrollCue } from './spacer'
+import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
 import type { Headless } from './vector'
@@ -789,16 +790,21 @@ export const register: Register = on => {
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
     if ((await read($, modes)).czat) {
-      // Zwęża margines, nie `width`: szerokość na przodku treści silnika odrzuca całe drzewo.
+      // Bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi w wierszu
+      // na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
       const columns = e.viewport?.columns ?? 0
-      const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
       const hasRoom = columns >= CHAT_HEAD_COLUMNS
-      const bubble = Box({ flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginRight: chatGap(columns), marginLeft: hasRoom && !opens ? CHAT_HEAD : 0, borderStyle: 'round', borderColor: RULE_COLOR[await moodAt($, e.requestId)], paddingX: 1, children: [Box({ marginTop: -1, children: [theirs] })] })
-      const head = Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, paddingLeft: 1, children: pixelRows(walkerRows(0, 'Krux').slice(0, 4), Box, Text) })
-      const row = hasRoom && opens ? Box({ flexDirection: 'row', children: [head, bubble] }) : bubble
-      if (!opens) return row
-      const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, marginLeft: (hasRoom ? CHAT_HEAD : 0) + 2, children: [Text({ bold: true, color: KRUX_COLOR, children: [` ${NAMEPLATE.krux} `] })] })
-      return Box({ flexDirection: 'column-reverse', children: [row, plate] })
+      const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
+      const bubble = Box({ key: 'bubble', flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginRight: chatGap(columns), marginLeft: hasRoom && !opens ? CHAT_HEAD : 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], children: [Box({ marginTop: -1, children: [theirs] })] })
+      if (!hasRoom || !opens) return bubble
+      // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
+      // głowy wystawałby pod tekst i trafiał do schowka.
+      const text = e.props.text.trim()
+      const room = columns - chatGap(columns) - CHAT_HEAD - 6
+      const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
+      const rows = walkerRows(0, 'Krux')
+      const head = Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) })
+      return Box({ flexDirection: 'row', children: [head, bubble] })
     }
     const block = Box({ borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], marginBottom: -1, children: [Box({ marginTop: -1, children: [theirs] })] })
     if (!e.props.isFirstOfReply || !claimPlate(e.requestId)) return block
@@ -811,9 +817,7 @@ export const register: Register = on => {
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
     if ((await read($, modes)).czat) {
-      const bubble = Box({ alignSelf: 'flex-end', flexDirection: 'column', marginLeft: chatGap(e.viewport?.columns ?? 0), borderStyle: 'round', borderColor: MORRA_COLOR, paddingX: 1, children: [Box({ marginTop: -1, children: [theirs] })] })
-      const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, marginRight: 2, alignSelf: 'flex-end', children: [Text({ bold: true, color: MORRA_COLOR, children: [` ${NAMEPLATE.morra} `] })] })
-      return Box({ flexDirection: 'column-reverse', children: [bubble, plate] })
+      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(e.viewport?.columns ?? 0), paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
     }
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: MORRA_COLOR, children: [NAMEPLATE.morra] })] })
     return Box({ flexDirection: 'column-reverse', children: [theirs, plate] })

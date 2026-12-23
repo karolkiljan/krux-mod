@@ -45,7 +45,7 @@ Nie włączaj moda razem z pluginem [Krux](https://github.com/karolkiljan/krux):
 | `/krux spacer [on\|off]` | próba: Krux wychodzi z kuźni i chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie; domyślnie off |
 | `/krux tlo [on\|off]` | kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie; domyślnie off |
 | `/krux dzwiek [on\|off]` | dźwięk kuźni razem z tłem, tylko Desktop; gra dopiero po włączeniu głośnika na pasku tytułu |
-| `/krux czat [on\|off]` | próba: rozmowa w okienkach, Krux z lewej, Morra z prawej, tylko terminal; domyślnie off |
+| `/krux czat [on\|off]` | próba: rozmowa jak w komunikatorze, Krux z lewej z głową i kreską, Morra z prawej na tle, tylko terminal; rysunek przy odpowiedzi nie wchodzi do kopiowanego tekstu; domyślnie off |
 | `/krux kopalnia` | żywy przekrój kopalni w panelu obok rozmowy |
 | `/krux status` | stan trybów |
 

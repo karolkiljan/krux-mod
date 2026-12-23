@@ -1312,17 +1312,19 @@ test('a nameplate lies on the engine’s blank row, scrolls away with its messag
   expect((await own.find({ key: 'nameplate' }))?.props).toMatchObject({ height: 1, marginBottom: -1 })
 })
 
-test('chat mode: Krux talks from a bubble on the left, Morra from one on the right, and it is off by default', async ($, on) => {
+test('chat mode puts Krux on the left and Morra on the right, draws nothing a copy would take, and is off by default', async ($, on) => {
   engine(on, new Map())
   await start($)
-  const draw = async (component: 'AssistantMessage' | 'UserMessage', requestId: string, columns: number, isFirstOfReply = true) => {
-    const props = component === 'AssistantMessage' ? { text: 'Build pad.', isFirstOfReply } : { text: 'siema', origin: { kind: 'composer' }, isExpanded: false }
+  const draw = async (component: 'AssistantMessage' | 'UserMessage', requestId: string, columns: number, text = 'Build pad.\nDalej.', isFirstOfReply = true) => {
+    const props = component === 'AssistantMessage' ? { text, isFirstOfReply } : { text, origin: { kind: 'composer' }, isExpanded: false }
     const ui = await $.ui.mount({ plugin: 'krux-mod', component, requestId, surface: 'terminal', viewport: { columns, rows: 40 }, props } as never)
     const boxes = await ui.findAll({ type: 'Box' })
     const found = {
-      bubble: boxes.find(box => box.props.borderStyle === 'round')?.props,
-      hasHead: boxes.some(box => box.key === 'head'),
+      bubble: (await ui.find({ key: 'bubble' }))?.props,
+      headRows: boxes.filter(box => String(box.key).startsWith('krux-')).length,
       hasPlate: boxes.some(box => box.key === 'nameplate'),
+      // Ramka dookoła trafiałaby do schowka; kreskę z lewej silnik pomija.
+      borders: boxes.map(box => box.props.borderStyle).filter(Boolean),
       // Silnik odrzuca `width` nad własną treścią; stałą szerokość ma tylko głowa.
       widths: boxes.filter(box => box.props.width !== undefined).length,
     }
@@ -1331,12 +1333,14 @@ test('chat mode: Krux talks from a bubble on the left, Morra from one on the rig
   }
   expect((await draw('AssistantMessage', 'off', 144)).bubble).toBeUndefined()
   await command($, 'czat on')
-  const wide = await draw('AssistantMessage', 'a1', 144)
-  expect(wide).toMatchObject({ bubble: { marginRight: 24, marginLeft: 0, borderColor: SPEAKER_COLOR.Krux }, hasHead: true, hasPlate: true, widths: 1 })
-  // Dalszy blok: bez głowy i tabliczki, ale równo z pierwszym.
-  expect(await draw('AssistantMessage', 'a2', 144, false)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 8 }, hasHead: false, hasPlate: false, widths: 0 })
-  expect(await draw('AssistantMessage', 'a3', 80)).toMatchObject({ bubble: { marginRight: 13, marginLeft: 0 }, hasHead: false, hasPlate: true, widths: 0 })
-  expect(await draw('UserMessage', 'u1', 80)).toMatchObject({ bubble: { alignSelf: 'flex-end', marginLeft: 13 }, hasPlate: true, widths: 0 })
+  expect(await draw('AssistantMessage', 'a1', 144)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 0, borderColor: SPEAKER_COLOR.Krux }, headRows: 2, hasPlate: false, borders: ['quote'], widths: 1 })
+  // Dalszy blok: bez głowy, ale równo z pierwszym.
+  expect(await draw('AssistantMessage', 'a2', 144, 'Dalej.', false)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 8 }, headRows: 0, widths: 0 })
+  // Jeden wiersz tekstu ma obok siebie jeden wiersz głowy; długi akapit zawija się i ma całą.
+  expect((await draw('AssistantMessage', 'a3', 144, 'Build pad.')).headRows).toBe(1)
+  expect((await draw('AssistantMessage', 'a4', 144, 'Build pad. '.repeat(20))).headRows).toBe(2)
+  expect(await draw('AssistantMessage', 'a5', 80)).toMatchObject({ bubble: { marginRight: 13, marginLeft: 0 }, headRows: 0, widths: 0 })
+  expect(await draw('UserMessage', 'u1', 80)).toMatchObject({ bubble: { alignSelf: 'flex-end', marginLeft: 13 }, hasPlate: false, borders: [], widths: 0 })
 })
 
 test('the reply edge takes the colour of the event: red after a failed run, green after a green one, and old blocks keep theirs', async ($, on) => {

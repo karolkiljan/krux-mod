@@ -100,7 +100,7 @@ export function userLine(mode: KruxMode, on: boolean): string {
     case 'dzwiek':
       return on ? 'Dźwięk włączony: kuźnia gra na Desktopie razem z tłem, po naciśnięciu głośnika na pasku tytułu.' : 'Dźwięk wyłączony: tło zostaje nieme.'
     case 'czat':
-      return on ? 'Czat włączony: w terminalu rozmowa stoi w okienkach, Krux z lewej, Morra z prawej.' : 'Czat wyłączony: wracają zwykłe wiadomości z kreską.'
+      return on ? 'Czat włączony: w terminalu rozmowa jak w komunikatorze, Krux z lewej, Morra z prawej.' : 'Czat wyłączony: wracają zwykłe wiadomości z kreską.'
   }
 }
 
@@ -116,7 +116,7 @@ export const HELP = [
   '/krux spacer [on|off] — Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
   '/krux tlo [on|off] — kopalnia za rozmową (Desktop i terminal na pełnym ekranie)',
   '/krux dzwiek [on|off] — dźwięk kuźni razem z tłem (Desktop)',
-  '/krux czat [on|off] — rozmowa w okienkach (terminal)',
+  '/krux czat [on|off] — rozmowa jak w komunikatorze (terminal)',
   '/krux kopalnia — żywa kopalnia w panelu obok rozmowy',
   '/krux status — stan trybów',
 ].join('\n')
