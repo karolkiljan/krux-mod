@@ -383,9 +383,9 @@ function scaleGrid(grid: readonly string[], scale: number): string[] {
   })
 }
 
-function cellStyle(top: string, bottom: string): Run {
-  const up = PALETTE[top]
-  const down = PALETTE[bottom]
+function cellStyle(top: string, bottom: string, colors: Readonly<Record<string, string>>): Run {
+  const up = colors[top]
+  const down = colors[bottom]
   if (up === undefined && down === undefined) return { text: ' ' }
   if (up === undefined) return { text: '▄', color: down }
   if (down === undefined || down === up) return { text: down === up ? '█' : '▀', color: up }
@@ -393,7 +393,7 @@ function cellStyle(top: string, bottom: string): Run {
 }
 
 // Wiersze komórek jako ciągi jednakowo pokolorowanych znaków: mniej elementów w drzewie.
-export function runsOf(grid: readonly string[], scale: 1 | 2): Run[][] {
+export function runsOf(grid: readonly string[], scale: 1 | 2, colors: Readonly<Record<string, string>> = PALETTE): Run[][] {
   const pixels = scaleGrid(grid, scale)
   const lines: Run[][] = []
   for (let y = 0; y < pixels.length; y += 2) {
@@ -401,13 +401,16 @@ export function runsOf(grid: readonly string[], scale: 1 | 2): Run[][] {
     const bottom = pixels[y + 1] ?? ''
     const runs: Run[] = []
     for (let x = 0; x < top.length; x += 1) {
-      const cell = cellStyle(top[x]!, bottom[x] ?? '.')
+      const a = top[x]!
+      const b = bottom[x] ?? '.'
+      let end = x + 1
+      while (end < top.length && top[end] === a && (bottom[end] ?? '.') === b) end += 1
+      const cell = cellStyle(a, b, colors)
+      const text = cell.text.repeat(end - x)
       const last = runs[runs.length - 1]
-      if (last && last.color === cell.color && last.backgroundColor === cell.backgroundColor) {
-        last.text += cell.text
-      } else {
-        runs.push(cell)
-      }
+      if (last && last.color === cell.color && last.backgroundColor === cell.backgroundColor) last.text += text
+      else runs.push({ ...cell, text })
+      x = end - 1
     }
     lines.push(runs)
   }
@@ -434,7 +437,7 @@ export const SPEAKER_COLOR = {
   ...Object.fromEntries(MATES.map(mate => [mate, PALETTE[ROSTER[mate].apron]!])),
 } as Record<KruxSpeaker, string>
 
-// Zielony i czerwień stanu roboty na tablicach: Sztolnia i dziennik dzielą je stąd.
+// Zielony i czerwień stanu roboty: kreska odpowiedzi bierze je stąd.
 // Czerwień to ta sama wartość co oko orka w palecie; zielonego paleta nie zna.
 export const OK_COLOR = '#3fb950'
 export const ALARM_COLOR = PALETTE.r!
@@ -961,11 +964,22 @@ export function annexGrid(width: number, frame: number, state: Pick<RoomState, '
 
 // Prostokąt pikseli wklejony w siatkę; '.' przepuszcza to, co pod spodem.
 export function paint(grid: readonly string[], rows: readonly string[], x: number, y: number): string[] {
-  const out = grid.map(row => [...row])
-  rows.forEach((row, dy) => [...row].forEach((cell, dx) => {
-    if (cell !== '.' && out[y + dy]?.[x + dx] !== undefined) out[y + dy]![x + dx] = cell
-  }))
-  return out.map(row => row.join(''))
+  const out = [...grid]
+  for (let dy = 0; dy < rows.length; dy += 1) {
+    const base = grid[y + dy]
+    if (base === undefined) continue
+    const row = rows[dy]!
+    let line = ''
+    let from = 0
+    for (let dx = 0; dx < row.length; dx += 1) {
+      const at = x + dx
+      if (row[dx] === '.' || at < 0 || at >= base.length) continue
+      line += base.slice(from, at) + row[dx]!
+      from = at + 1
+    }
+    if (from > 0) out[y + dy] = line + base.slice(from)
+  }
+  return out
 }
 
 // Ork w głębi: im dalej, tym mniejszy i wyżej na podłodze. Stopy na wierszu `FEET`.
@@ -1013,8 +1027,6 @@ export function farMugs(orc: Far, leftward: boolean): Far {
 const ERRAND_IN = 7
 const ERRAND_HOLD = 3
 export const ERRAND_FRAMES = 2 * ERRAND_IN + ERRAND_HOLD
-// Przy sprzęcie, w tej klatce wyprawy, ork odkłada jedno i bierze drugie.
-export const ERRAND_SWAP = ERRAND_IN + Math.floor(ERRAND_HOLD / 2)
 
 // Droga do sprzętu trwa `lead` klatek, a z powrotem `trail`, zamiast `ERRAND_IN`: z drzwi kwater
 // wzdłuż ściany i wszędzie tam, gdzie sprzęt stoi dalej, niż ork przejdzie w `ERRAND_IN` klatek.
@@ -1100,7 +1112,6 @@ const EMOTES: Record<Emote, Frame> = {
   huff: ['.jjj.', 'jdjdj', 'jjdjj', '.djd.', '..j..'],
 }
 export const EMOTE_ROWS = 5
-export const EMOTE_WIDE = 5
 
 // Znak w klatce `t` z `length`: rośnie od ogonka przez dwie klatki i tak samo maleje, nie wyskakuje.
 export function emoteRows(kind: Emote, t: number, length: number): Frame {
@@ -1356,14 +1367,16 @@ export function headX(rows: readonly string[], x: number): number {
 
 // Scena o stałej szerokości: każdy ork wklejony od swojego x, poza płótnem ucięty.
 export function stageGrid(placed: readonly Placed[], width: number): string[] {
-  const canvas = Array.from({ length: H }, () => Array.from({ length: width }, () => '.'))
+  const canvas: string[][] = []
+  for (let y = 0; y < H; y += 1) canvas.push(new Array<string>(width).fill('.'))
   for (const orc of placed) {
-    orc.rows.forEach((row, y) => {
-      ;[...row].forEach((cell, dx) => {
+    for (let y = 0; y < orc.rows.length; y += 1) {
+      const row = orc.rows[y]!
+      for (let dx = 0; dx < row.length; dx += 1) {
         const x = orc.x + dx
-        if (cell !== '.' && x >= 0 && x < width) canvas[y]![x] = cell
-      })
-    })
+        if (row[dx] !== '.' && x >= 0 && x < width) canvas[y]![x] = row[dx]!
+      }
+    }
   }
   return canvas.map(row => row.join(''))
 }

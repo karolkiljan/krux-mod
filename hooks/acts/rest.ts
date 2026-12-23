@@ -1,4 +1,4 @@
-import { STAND, SQUAT, bonfire, croucher, draw, head, line, noise, stander, stroll } from '../stage'
+import { STAND, SQUAT, bonfire, croucher, draw, head, line, noise, stroll } from '../stage'
 import type { Act, Frame, Layer } from '../stage'
 
 // Odpoczynek, gdy Krux czeka na hordę. Każdy mebel Krux przynosi ze ściany, podchodzi

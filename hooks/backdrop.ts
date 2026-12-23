@@ -1,6 +1,7 @@
 // Tło Desktopu (tryb `tlo`): kopalnia za rozmową, na całe okno. Silnik rysuje je tylko w aplikacji
-// Desktop i mobilnej (`Backdrop`); terminal tła nie ma. Rysunek to czysty wektor (`Svg`), a ruch
-// gra `Shader` z `kopalnia.ts`: mod podaje mu tylko stan sesji w liczbach, bez zegara.
+// Desktop i mobilnej (`Backdrop`); terminal ma własną warstwę (`underlay.ts`). Rysunek to czysty
+// wektor (`Svg`), a ruch gra `Shader` z `kopalnia.ts`: mod podaje mu tylko stan sesji w liczbach,
+// bez zegara.
 
 import type { KruxMood } from '../types'
 

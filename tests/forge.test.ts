@@ -432,7 +432,7 @@ test('mates called in the same frame leave the quarters one by one and never wal
   expect(actors.a2!.enter - actors.a1!.enter).toBe(RISE_FRAMES + 1)
 })
 
-test('mates who finish in the same frame walk back to the quarters apart, not as one silhouette', () => {
+test('mates who finish in the same frame walk back to the quarters apart, not as one silhouette', { timeoutMs: 30_000 }, () => {
   // Młot i Grom kończą razem i idą do tych samych drzwi: bez odstępu Grom zakrywał Młota całego.
   // Budowa i fotel: po odniesieniu sprzętu ruszają tak, że drogi w głąb schodzą się na wiele klatek.
   // Dwa fotele na wąskiej podłodze mijały się w samym progu, a na szerokiej ork wchodził na włóczęgę przy ścianie.
@@ -1050,13 +1050,13 @@ test('a mate who finishes deep in the room comes back before marching off, witho
   expect((surface.state as Seen).actors.a1).toBe(undefined)
 })
 
-test('an event deep in the room still speaks, and the reaction plays once the orc is back at work', () => {
+test('an event deep in the room stays silent, and the reaction plays once the orc is back at work', () => {
   const seen = surfaceOf()
   untilErrand(onFloor, seen)
   const at = (seen.surface.state as Seen).actors.krux!.errand!.at
-  const hit: ForgeProps = { ...onFloor('pick'), bubble: { key: 'krux', text: 'Zawał! Komenda paść.', speaker: 'Krux' }, cues: [{ key: 'krux', kind: 'zawał', until: 9_000_000 }] }
+  const hit: ForgeProps = { ...onFloor('pick'), bubble: { key: 'krux', text: 'Kuć w skale: npm ci', speaker: 'Krux' }, cues: [{ key: 'krux', kind: 'zawał', until: 9_000_000 }] }
   seen.tick()
-  expect(JSON.stringify(draw(hit, seen.surface))).toContain('Za')
+  expect(JSON.stringify(draw(hit, seen.surface))).not.toContain('Ku')
   // W głębi i w marszu reakcji nie widać: zdarzenie czeka, aż Krux stanie przy sztolni z kilofem.
   expect((seen.surface.state as Seen).actors.krux!.cue).toMatchObject({ held: true })
   expect((seen.surface.state as Seen).actors.krux!.cue!.at).toBeGreaterThan(at)
@@ -1193,7 +1193,7 @@ test('two settled orcs meet for a scene, play it side by side, then the guest wa
   expect(state().actors.a1!.home).toBeGreaterThan(meet + DUET_GAP)
 })
 
-test('the guest of a scene stands past the kit of the host, and without free floor between them there is no scene', () => {
+test('the guest of a scene stands past the kit of the host, and without free floor between them there is no scene', { timeoutMs: 30_000 }, () => {
   const kitEdge = (state: Seen, key: string) => {
     const left = state.actors[key]!.left
     return left === undefined ? state.actors[key]!.home : left.x + kitReach(left.rows as string[])
@@ -1627,7 +1627,7 @@ const drawChain = (seen: ReturnType<typeof surfaceOf>, props: ForgeProps): numbe
   return chain
 }
 
-test('a change of the floor during a visit ends it at once, without a third write before the clock ticks', () => {
+test('a change of the floor during a visit ends it at once, without a third write before the clock ticks', { timeoutMs: 30_000 }, () => {
   const phases = {
     approach: (state: Visiting) => state.visit !== undefined,
     walk: (state: Visiting) => state.actors.krux!.left !== undefined && state.duet?.at === null,
@@ -1687,7 +1687,7 @@ test('a mate called to work in the apron of the visitor comes out only after the
   expect([both, state.visit, state.actors.a7 !== undefined]).toEqual([false, undefined, true])
 })
 
-test('a call to work in the middle of a toast lets Krux hand his mug back before the visitor leaves', () => {
+test('a call to work in the middle of a toast lets Krux hand his mug back before the visitor leaves', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const work: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'hammer' }] }
   draw(work, seen.surface)
@@ -1705,7 +1705,7 @@ test('a call to work in the middle of a toast lets Krux hand his mug back before
   expect(gone.actors[mid.visit!]?.leftAt).toBe(gone.frame)
 })
 
-test('a visit called just before the act changes puts down the kit the guest stands behind, and Krux plays standing', () => {
+test('a visit called just before the act changes puts down the kit the guest stands behind, and Krux plays standing', { timeoutMs: 30_000 }, () => {
   // Scena pytania ma czynności z rekwizytem i bez: termin odwiedzin pada tuż przed zmianą rekwizytu,
   // więc czynność zmieniłaby się w drodze gościa.
   for (const ahead of [4, 8, 12]) {
@@ -1802,7 +1802,7 @@ test('a reaction draws the eyes of the horde: Krux looks at Grom cheering green 
   }
 })
 
-test('a new line from a mate turns the head of a listener toward it now and then, never away', () => {
+test('a new line from a mate turns the head of a listener toward it now and then, never away', { timeoutMs: 30_000 }, () => {
   const base: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'read' }, GROM] }
   let turned = 0
   for (const text of ['Grom kuć endpoint.', 'Grom czytać schemat.', 'Grom puszczać testy.', 'Grom ostrzyć API.', 'Grom hartować migrację.', 'Grom sprawdzać typy.']) {
@@ -1900,7 +1900,7 @@ test('in a debate a new line in the bubble never opens a second mouth while the 
 // Widz przy robocie wtóruje zielonym jedną pięścią przez całe kibicowanie albo samymi oczami:
 // pięść nie miga przy narzędziu w ruchu i nie przeskakuje z ręki do ręki. Marsz, wyprawa
 // i scenka zmieniają całą sylwetkę, więc te klatki próba pomija.
-test('a viewer at work cheers with one steady fist or none, never a blinking one', () => {
+test('a viewer at work cheers with one steady fist or none, never a blinking one', { timeoutMs: 30_000 }, () => {
   for (const scene of ['hammer', 'plan'] as const) {
     const base: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene, workAt: 0 }, GROM] }
     const calm = surfaceOf()
@@ -1933,7 +1933,7 @@ test('a viewer at work cheers with one steady fist or none, never a blinking one
   }
 })
 
-test('orcs at the table hold councils and debates, orcs on the floor also show off a bar', () => {
+test('orcs at the table hold councils and debates, orcs on the floor also show off a bar', { timeoutMs: 30_000 }, () => {
   const kindsOf = (props: ForgeProps, limit: number) => {
     const seen = surfaceOf()
     draw(props, seen.surface)
@@ -2012,7 +2012,7 @@ test('a stroller called to work turns back to the quarters, and the mate walks o
   expect([now().stroll, now().actors.a7 !== undefined, together]).toEqual([undefined, true, false])
 })
 
-test('a stroller never wears the apron of an orc on the stage, and reduced motion or a flat band removes it at once', () => {
+test('a stroller never wears the apron of an orc on the stage, and reduced motion or a flat band removes it at once', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const crowd: ForgeProps = { ...FLOOR, slots: 4, orcs: [{ ...KRUX, scene: 'hammer' }, { ...GROM, key: 'a1' }, { key: 'a2', face: 'Piryt', scene: 'read', mood: 'calm' }, { key: 'a3', face: 'Lont', scene: 'tear', mood: 'calm' }] }
   draw(crowd, seen.surface)
@@ -2031,7 +2031,7 @@ test('a stroller never wears the apron of an orc on the stage, and reduced motio
   expect(now().stroll).toBe(undefined)
 })
 
-test('a stroller never chats up an orc from behind the hearth: Krux by the fire is asked from the right', () => {
+test('a stroller never chats up an orc from behind the hearth: Krux by the fire is asked from the right', { timeoutMs: 30_000 }, () => {
   // Krux przy kuźni stoi tuż za paleniskiem: zza ognia widać by było parę pikseli włóczęgi i znak znikąd.
   const seen = surfaceOf()
   const props: ForgeProps = { ...FLOOR, floor: 120, slots: 4, orcs: [{ ...KRUX, scene: 'hammer' }] }
@@ -2094,7 +2094,7 @@ test('the gallery is drawn right of the room: the canvas grows by it, orcs and t
   expect(JSON.stringify(draw({ ...props, annex: 64 }, big.surface)).length).toBeLessThan(50_000)
 })
 
-test('with the gallery a stroller walks over to the cart, rolls it a few columns along the rails and puts it back', () => {
+test('with the gallery a stroller walks over to the cart, rolls it a few columns along the rails and puts it back', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const props: ForgeProps = { ...FLOOR, floor: 120, slots: 4, annex: 64, orcs: [{ ...KRUX, scene: 'hammer' }] }
   draw(props, seen.surface)

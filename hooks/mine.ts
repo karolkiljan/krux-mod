@@ -1,6 +1,6 @@
-// Kopalnia w Sztolni (karta `kopalnia`): żywy przekrój kopalni w panelu obok rozmowy. To
-// terminalowy odpowiednik tła Desktopu (`backdrop.ts`): terminal tła na całe okno nie ma, więc
-// scena stoi z boku. Czuje to samo (`BackdropValues`): iskry przy robocie, pył przy czerwonych
+// Kopalnia (`/krux kopalnia`): żywy przekrój kopalni w panelu obok rozmowy. Pełna
+// scena stoi z boku, bo pod rozmową terminal pokazuje tylko jej okruchy (`underlay.ts`). Czuje to
+// samo co tło Desktopu (`BackdropValues`): iskry przy robocie, pył przy czerwonych
 // testach, błysk rudy, gdy Krux dumny. Płótno po stronie terminala: rysuje je `Client`, bez `$`.
 
 import type { ClientModule } from 'claude-code'
@@ -15,14 +15,17 @@ export type MineProps = BackdropValues & {
   still: boolean
 }
 
-// `still`: ograniczony ruch z ostatniego rysunku; zegar płótna nie widzi propsów, więc czyta go stąd.
-type MineState = { frame: number; still: boolean }
+// `still` i `calm` (spoczynek) z ostatniego rysunku; zegar płótna nie widzi propsów, więc czyta je stąd.
+type MineState = { frame: number; still: boolean; calm: boolean }
 
-// Najmniejsza kopalnia: chodnik z kuźnią nad nim; niższy panel pokazuje sam chodnik.
+// Największe płótno: większe drzewo przekracza limit silnika i gasi panel.
+export const MINE_MAX_COLUMNS = 140
+export const MINE_MAX_ROWS = 56
+
+// Kuźnia nad chodnikiem; za niski panel pokazuje sam chodnik.
 const HEARTH_TALL = 6
 const HEARTH_LEFT = 4
 const HEARTH_WIDE = 10
-export const MINE_MIN_ROWS = (ROOM_ROWS + HEARTH_TALL + 6) / 2
 // W spoczynku scena rusza się co tyle tyknięć: żar tli się wolniej, niż iskrzy robota.
 const REST_EVERY = 3
 
@@ -100,21 +103,24 @@ export function mineGrid(width: number, height: number, frame: number, values: B
 
 const Mine: ClientModule<MineProps, MineState> = (props, surface) => {
   const first = surface.state === undefined
-  const state = surface.state ?? { frame: 0, still: props.still }
+  const calm = props.heat < 1
+  const state = surface.state ?? { frame: 0, still: props.still, calm }
   if (first) {
+    let beat = 0
     surface.every(FRAME_MS, () => {
       const now = surface.state
       if (now === undefined || now.still) return
+      beat += 1
+      // W spoczynku co trzecie tyknięcie: bez zapisu nie ma rysunku tej samej klatki.
+      if (now.calm && beat % REST_EVERY !== 0) return
       surface.setState({ ...now, frame: now.frame + 1 })
     })
   }
-  if (first || state.still !== props.still) surface.setState({ ...state, still: props.still })
+  if (first || state.still !== props.still || state.calm !== calm) surface.setState({ ...state, still: props.still, calm })
   const { Box, Text } = surface.elements
-  const columns = surface.columns > 0 ? Math.min(surface.columns, props.columns) : props.columns
-  const rows = surface.rows > 0 ? Math.min(surface.rows, props.rows) : props.rows
-  // W spoczynku klatka sceny idzie wolniej niż zegar płótna.
-  const frame = props.heat >= 1 ? state.frame : Math.floor(state.frame / REST_EVERY)
-  const lines = runsOf(mineGrid(columns, rows * 2, frame, props, !props.still), 1)
+  const columns = Math.min(MINE_MAX_COLUMNS, props.columns, surface.columns > 0 ? surface.columns : props.columns)
+  const rows = Math.min(MINE_MAX_ROWS, props.rows, surface.rows > 0 ? surface.rows : props.rows)
+  const lines = runsOf(mineGrid(columns, rows * 2, state.frame, props, !props.still), 1)
   return Box({
     flexDirection: 'column',
     children: lines.map((runs, y) => Box({

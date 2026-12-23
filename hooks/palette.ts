@@ -50,5 +50,15 @@ export const PALETTE: Record<string, string> = {
   0: '#a8562e', // niebo w szybie: zmierzch
 }
 
+// Kopalnia pod terminalem (`underlay.ts`): te same znaki tuż przy kolorze tła, bo nad nimi ktoś
+// czyta. Osobno na ciemny i na jasny motyw.
+export const UNDERLAY: Record<'dark' | 'light', Record<string, string>> = {
+  dark: { V: '#2b2723', k: '#35302b', E: '#35281c', x: '#2a2017', q: '#45403a', S: '#3a4047', Z: '#a87c26', h: '#3d2f20', C: '#3a3632', Q: '#6b3d16', R: '#7d2617', o: '#9c5514', m: '#4b4743' },
+  light: { V: '#e6e1d9', k: '#ddd6cc', E: '#dccdb9', x: '#e6dbcb', q: '#d6d0c6', S: '#ccd2d8', Z: '#e3b64f', h: '#d8c6ae', C: '#d3cdc4', Q: '#e2bd97', R: '#e2a294', o: '#ecb982', m: '#d5cfc6' },
+}
+
 // Fartuchy kumpli: tych znaków czynność nie używa, bo kumpel podmienia nimi 'b'.
 export const MATE_APRONS: ReadonlySet<string> = new Set(['N', 'M', 'P', 'O', 'L', 'T', 'u'])
+
+// Kolor Morry na tabliczce: chłodny błękit (człowiek, nie ork; czytelny na jasnym i ciemnym tle).
+export const MORRA_COLOR = '#5b9bd5'

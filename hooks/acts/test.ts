@@ -1,4 +1,4 @@
-import { STAND, at, draw, lerp, line, pingPong, stander } from '../stage'
+import { at, draw, lerp, line, pingPong, stander } from '../stage'
 import type { Act, Frame, Layer } from '../stage'
 
 // Próby bez rozstrzygania wyniku: kanarek nadal żyje, ciężar wraca,
