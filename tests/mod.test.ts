@@ -202,7 +202,7 @@ test('modes saved by an earlier session come back at start, also from the old si
   engine(on, new Map<string, unknown>([['modes', { persona: true, konkret: true, animacje: false }], ['mode.persona', false], ['mode.kowal', 'broken']]))
   await start($)
   expect(await sectionIds($)).toEqual(['intro'])
-  expect((await command($, 'status')).text).toBe('persona: off · animacje: off · kowal: on · spacer: off · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: off · animacje: off · kowal: on · spacer: off · tlo: off · dzwiek: on · czat: off')
 })
 
 // Wersje sprzed 0.28.0 zapisywały pamięć hordy na każdy katalog i nic jej nie czyściło.
@@ -239,7 +239,7 @@ test('a flip toggles what this session shows, even when another session saved th
 test('/krux status and an unknown argument answer as text', async ($, on) => {
   engine(on, new Map())
   await start($)
-  expect((await command($, 'status')).text).toBe('persona: on · animacje: on · kowal: on · spacer: off · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: on · animacje: on · kowal: on · spacer: off · tlo: off · dzwiek: on · czat: off')
   const help = await command($, 'sztolnia off')
   expect(help.text).toContain('Krux nie znać „sztolnia off”')
   expect(help.text).toContain('/krux status')
@@ -1312,6 +1312,33 @@ test('a nameplate lies on the engine’s blank row, scrolls away with its messag
   expect((await own.find({ key: 'nameplate' }))?.props).toMatchObject({ height: 1, marginBottom: -1 })
 })
 
+test('chat mode: Krux talks from a bubble on the left, Morra from one on the right, and it is off by default', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  const draw = async (component: 'AssistantMessage' | 'UserMessage', requestId: string, columns: number, isFirstOfReply = true) => {
+    const props = component === 'AssistantMessage' ? { text: 'Build pad.', isFirstOfReply } : { text: 'siema', origin: { kind: 'composer' }, isExpanded: false }
+    const ui = await $.ui.mount({ plugin: 'krux-mod', component, requestId, surface: 'terminal', viewport: { columns, rows: 40 }, props } as never)
+    const boxes = await ui.findAll({ type: 'Box' })
+    const found = {
+      bubble: boxes.find(box => box.props.borderStyle === 'round')?.props,
+      hasHead: boxes.some(box => box.key === 'head'),
+      hasPlate: boxes.some(box => box.key === 'nameplate'),
+      // Silnik odrzuca `width` nad własną treścią; stałą szerokość ma tylko głowa.
+      widths: boxes.filter(box => box.props.width !== undefined).length,
+    }
+    await ui.unmount()
+    return found
+  }
+  expect((await draw('AssistantMessage', 'off', 144)).bubble).toBeUndefined()
+  await command($, 'czat on')
+  const wide = await draw('AssistantMessage', 'a1', 144)
+  expect(wide).toMatchObject({ bubble: { marginRight: 24, marginLeft: 0, borderColor: SPEAKER_COLOR.Krux }, hasHead: true, hasPlate: true, widths: 1 })
+  // Dalszy blok: bez głowy i tabliczki, ale równo z pierwszym.
+  expect(await draw('AssistantMessage', 'a2', 144, false)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 8 }, hasHead: false, hasPlate: false, widths: 0 })
+  expect(await draw('AssistantMessage', 'a3', 80)).toMatchObject({ bubble: { marginRight: 13, marginLeft: 0 }, hasHead: false, hasPlate: true, widths: 0 })
+  expect(await draw('UserMessage', 'u1', 80)).toMatchObject({ bubble: { alignSelf: 'flex-end', marginLeft: 13 }, hasPlate: true, widths: 0 })
+})
+
 test('the reply edge takes the colour of the event: red after a failed run, green after a green one, and old blocks keep theirs', async ($, on) => {
   const extras: Extras = { toolError: '1 failed' }
   engine(on, new Map(), extras)
@@ -1407,7 +1434,7 @@ test('concurrent mode writes preserve different toggles across a session reload'
   await start($)
   await Promise.all([command($, 'kowal off'), command($, 'animacje off')])
   await $.classic.SessionStart({ source: 'resume' })
-  expect((await command($, 'status')).text).toBe('persona: on · animacje: off · kowal: off · spacer: off · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: on · animacje: off · kowal: off · spacer: off · tlo: off · dzwiek: on · czat: off')
 })
 
 test('a failed agent list stops the stage clock instead of asking forever', async ($, on) => {
@@ -1704,7 +1731,7 @@ test('an engine that does not know the sound still gets the backdrop', async ($,
   engine(on, new Map<string, unknown>([['mode.tlo', true]]))
   await start($)
   expect(kept).toEqual([{ scene: 'kopalnia', glass: { blur: 8, tint: '#14110f', opacity: 0.66 } }])
-  expect((await command($, 'status')).text).toContain('tlo: on · dzwiek: on')
+  expect((await command($, 'status')).text).toContain('tlo: on · dzwiek: on · czat: off')
 })
 
 const MINE = { plugin: 'krux-mod', component: 'Pane', requestId: 'kopalnia', viewport: { columns: 120, rows: 40 } } as const
