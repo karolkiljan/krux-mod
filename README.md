@@ -93,16 +93,18 @@ Aktualizacja kuźni z gałęzi `main`:
 orca plugin update karolkiljan.krux-kuznia --json
 ```
 
-Opcjonalna instalacja samego motywu z podkatalogu repozytorium:
+Opcjonalna instalacja samego motywu idzie z folderu na dysku, bo Orca nie instaluje podkatalogu repozytorium z adresu GitHuba:
 
 ```bash
-orca plugin install https://github.com/karolkiljan/krux-mod/tree/main/orca/motyw --json
+git clone https://github.com/karolkiljan/krux-mod.git
+orca plugin install ./krux-mod/orca/motyw --json
 ```
 
-Motyw nie uruchamia kodu ani nie prosi o zgodę. Aktualizacja:
+Motyw nie uruchamia kodu ani nie prosi o zgodę. Po instalacji wybiera się go w ustawieniach Orca, osobno dla aplikacji i dla terminala. Aktualizacja bierze pliki z tego samego klonu, więc klon musi zostać na dysku:
 
 ```bash
-orca plugin update karolkiljan.krux-motyw --json
+git -C krux-mod pull
+orca plugin update local.krux-motyw --json
 ```
 
 Persona i horda zostają w modzie: Orca nie dotyka promptu.
