@@ -27,6 +27,7 @@ vector.ts          płótno bez `Client` i klatka jako `Svg` na Desktop
 backdrop.ts        nieruchomy rysunek tła Desktopu i liczby dla shadera
 kopalnia.ts        shader tła (`Shader`)
 sound.ts           dźwięk kuźni do motywu Desktopu (`ThemeSound`)
+spacer.ts          Krux na spacerze po dole rozmowy (`Client` pływający z `BesidePrompt`): półki z `beneath`, kroki, skoki
 underlay.ts        kopalnia pod terminalem (`Client` w miejscu `Underlay`)
 mine.ts            płótno panelu Kopalnia (`Client`)
 orca.ts            most do Orca: kształt i ścieżka pliku sceny (`OrcaScene`), klucz bez czasu zapisu, odczyt odporny na obcą wersję; czyta go też plugin Orca (`orca/`)
@@ -80,6 +81,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `AssistantMessage` | terminal, persona `on` | kreska z lewej (zielona po zielonych i commicie, czerwona po smrodzie), na pierwszym bloku tury tabliczka `⚒ Krux` |
 | `UserMessage` | terminal, persona `on`, `fromPerson` | tabliczka `Morra` |
 | `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`); bez płótna jedna linia tekstu |
+| `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, Desktop albo terminal na pełnym ekranie; w spoczynku także `kowal` `on` | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy); pas zostaje wtedy samym podpisem, bo dwóch Kruxów naraz nie ma |
 | `Backdrop` | Desktop, tryb `tlo`, własna scena | `Svg` pod shaderem, iskry po kliknięciu; w bezruchu i przy `animacje off` sam `Svg` |
 | `Underlay` | terminal na pełnym ekranie, tryb `tlo` | `Client` pod oknem, bez dołu ekranu (`FOOT_WITH_BAND`, `FOOT_BARE`); w bezruchu i przy `animacje off` stoi |
 | `Pane` `kopalnia` | `/krux kopalnia` | żywy przekrój kopalni; za mały panel dostaje jedną linię, Desktop to samo płótno jako `Svg` |
@@ -112,6 +114,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 ### Rysunek
 
 - `still` (`prefersReducedMotion` albo `isMotionReduced` powierzchni) zatrzymuje wszystko: marsz, reakcje, mowę, tło i Kopalnię.
+- Na spacerze Krux staje tylko tam, gdzie `surface.beneath` nie zgłasza tekstu, z własnej woli skacze pustym powietrzem, a gdy miejsca nie ma, chowa się. Zna kształty, nie treść. Po pół minuty ciszy drzemie i prawie nie prosi o rysunek (`tests/spacer.test.ts`).
 - Kopalnia pod terminalem jest ciemna i rzadka: budowla tylko w prawej połowie i od 100 kolumn, ruch co 300 ms wyłącznie przy robocie, w spoczynku zero zapisów (`tests/underlay.test.ts`).
 - W spoczynku płótno śpi i budzi się rzadko (`wakes`), na gościa albo obchód; zegar Desktopu staje, gdy nikt nie rysuje płótna.
 - Pas ma stałą wysokość: 6 wierszy z pokojem i dymkiem (wąskie okno: jeszcze wiersz podpisu nad nimi), 3 na niskim pasie, jedna linia, gdy za ciasno. Sprawdzaj go przy 80 kolumnach. Gdy brak miejsca, najpierw znikają kumple, a palenisko ma pierwszeństwo przed ostatnim z nich.

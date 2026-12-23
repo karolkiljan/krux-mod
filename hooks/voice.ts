@@ -3,9 +3,9 @@
 
 import type { KruxActivity, KruxMode, KruxModes, KruxScene } from '../types'
 
-export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, tlo: false, dzwiek: true }
+export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, spacer: false, tlo: false, dzwiek: true }
 
-export const MODES: readonly KruxMode[] = ['persona', 'animacje', 'kowal', 'tlo', 'dzwiek']
+export const MODES: readonly KruxMode[] = ['persona', 'animacje', 'kowal', 'spacer', 'tlo', 'dzwiek']
 
 // Prośby, które pisze człowiek: Enter w terminalu, telefon przez most, host SDK,
 // ping właściciela ze Slacka, kanał i kontynuacja akcji UI. Plugin może przekazać
@@ -46,6 +46,7 @@ const MODE_WORDS: Record<string, KruxMode> = {
   persona: 'persona',
   animacje: 'animacje',
   kowal: 'kowal',
+  spacer: 'spacer',
   tlo: 'tlo',
   tło: 'tlo',
   dzwiek: 'dzwiek',
@@ -91,6 +92,8 @@ export function userLine(mode: KruxMode, on: boolean): string {
       return on ? 'Animacje włączone: kowal wraca nad prompt.' : 'Animacje wyłączone: kowal odkłada młot.'
     case 'kowal':
       return on ? 'Kowal zostaje nad promptem także w spoczynku.' : 'Kowal schodzi znad promptu, gdy Claude kończy robotę.'
+    case 'spacer':
+      return on ? 'Spacer włączony: Krux chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie.' : 'Spacer wyłączony: Krux wraca do kuźni.'
     case 'tlo':
       return on ? 'Tło włączone: kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie.' : 'Tło wyłączone: wraca zwykły wygląd.'
     case 'dzwiek':
@@ -107,6 +110,7 @@ export const HELP = [
   '/krux on | off — persona i cały wygląd',
   '/krux animacje [on|off] — kowal nad promptem',
   '/krux kowal [on|off] — kowal także w spoczynku',
+  '/krux spacer [on|off] — Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
   '/krux tlo [on|off] — kopalnia za rozmową (Desktop i terminal na pełnym ekranie)',
   '/krux dzwiek [on|off] — dźwięk kuźni razem z tłem (Desktop)',
   '/krux kopalnia — żywa kopalnia w panelu obok rozmowy',

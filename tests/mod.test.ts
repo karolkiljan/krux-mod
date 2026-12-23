@@ -202,7 +202,7 @@ test('modes saved by an earlier session come back at start, also from the old si
   engine(on, new Map<string, unknown>([['modes', { persona: true, konkret: true, animacje: false }], ['mode.persona', false], ['mode.kowal', 'broken']]))
   await start($)
   expect(await sectionIds($)).toEqual(['intro'])
-  expect((await command($, 'status')).text).toBe('persona: off · animacje: off · kowal: on · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: off · animacje: off · kowal: on · spacer: off · tlo: off · dzwiek: on')
 })
 
 // Wersje sprzed 0.28.0 zapisywały pamięć hordy na każdy katalog i nic jej nie czyściło.
@@ -239,7 +239,7 @@ test('a flip toggles what this session shows, even when another session saved th
 test('/krux status and an unknown argument answer as text', async ($, on) => {
   engine(on, new Map())
   await start($)
-  expect((await command($, 'status')).text).toBe('persona: on · animacje: on · kowal: on · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: on · animacje: on · kowal: on · spacer: off · tlo: off · dzwiek: on')
   const help = await command($, 'sztolnia off')
   expect(help.text).toContain('Krux nie znać „sztolnia off”')
   expect(help.text).toContain('/krux status')
@@ -1146,6 +1146,73 @@ test('a low pane gives its rows to the modes and the horde first, then to the sm
   expect([await smith(21), await smith(16), await smith(9)]).toEqual([6, 3, undefined])
 })
 
+const STROLL = {
+  plugin: 'krux-mod',
+  component: 'BesidePrompt',
+  requestId: 'site:beside-prompt',
+  viewport: { columns: 100, rows: 34, isFullscreen: true },
+  props: { maxColumns: 30, floatRows: 8, floatColumns: 40, isWorking: true, view: {} },
+} as const
+
+test('on a stroll Krux leaves the forge: one orc floats over the talk, the band keeps the caption', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  const floats = async (surface: 'terminal' | 'desktop', site: Partial<Omit<typeof STROLL, 'viewport'>> & { viewport?: { columns: number; rows: number; isFullscreen?: boolean } } = {}) => {
+    const ui = await $.ui.mount({ ...STROLL, ...site, surface } as never)
+    const found = await ui.find({ key: 'spacer' })
+    await ui.unmount()
+    return found?.props
+  }
+  const hasForge = async (isFullscreen: boolean) => {
+    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen }, surface: 'terminal' })
+    const found = await ui.find({ key: 'forge' })
+    await ui.unmount()
+    return found !== undefined
+  }
+  // Domyślnie Krux siedzi w kuźni.
+  expect([await floats('terminal'), await hasForge(true)]).toEqual([undefined, true])
+  await command($, 'spacer on')
+  expect(await floats('terminal')).toMatchObject({ width: 40, height: 8, props: { fine: false, working: true, cue: null } })
+  expect(await floats('desktop')).toMatchObject({ props: { fine: true } })
+  expect(await hasForge(true)).toBe(false)
+  // Główny ekran terminala nie ma pływającego płótna: tam Krux zostaje przy kowadle.
+  expect(await floats('terminal', { viewport: { columns: 100, rows: 34, isFullscreen: false } })).toBeUndefined()
+  expect(await hasForge(false)).toBe(true)
+  await command($, 'animacje off')
+  expect(await floats('terminal')).toBeUndefined()
+})
+
+test('the strolling orc climbs out, hops when clicked and hides after the third poke', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  const ui = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  await ui.resize({ columns: 40, rows: 8 })
+  const seen = async () => (await ui.findAll({ type: 'Text', in: 'spacer' })).length > 0
+  await ui.advance(FRAME_MS * 12)
+  expect(await seen()).toBe(true)
+  const poke = async () => {
+    const orc = (await ui.findAll({ type: 'Box', in: 'spacer' })).find(box => box.props.position === 'absolute')!
+    await ui.pointer({ type: 'down', x: Number(orc.props.left) + 2, y: Number(orc.props.top) + 1, button: 'left' })
+    await ui.advance(FRAME_MS * 8)
+  }
+  for (let i = 0; i < 3; i += 1) await poke()
+  expect(await seen()).toBe(false)
+})
+
+test('on Desktop the strolling orc is drawn in fractions of a cell, as plain coloured boxes', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  const ui = await $.ui.mount({ ...STROLL, props: { ...STROLL.props, floatRows: 14, floatColumns: 90 }, surface: 'desktop' })
+  await ui.resize({ columns: 90, rows: 14 })
+  await ui.advance(FRAME_MS * 12)
+  const pixels = (await ui.findAll({ type: 'Box', in: 'spacer' })).filter(box => box.props.backgroundColor !== undefined)
+  expect(pixels.length).toBeGreaterThan(5)
+  expect(pixels.some(box => box.props.height === 0.5)).toBe(true)
+  expect(await ui.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
+})
+
 test('reduced motion keeps the smith still', async ($, on) => {
   engine(on, new Map(), { settings: { prefersReducedMotion: true } })
   await start($)
@@ -1329,7 +1396,7 @@ test('concurrent mode writes preserve different toggles across a session reload'
   await start($)
   await Promise.all([command($, 'kowal off'), command($, 'animacje off')])
   await $.classic.SessionStart({ source: 'resume' })
-  expect((await command($, 'status')).text).toBe('persona: on · animacje: off · kowal: off · tlo: off · dzwiek: on')
+  expect((await command($, 'status')).text).toBe('persona: on · animacje: off · kowal: off · spacer: off · tlo: off · dzwiek: on')
 })
 
 test('a failed agent list stops the stage clock instead of asking forever', async ($, on) => {

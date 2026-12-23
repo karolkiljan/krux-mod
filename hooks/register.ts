@@ -15,6 +15,8 @@ import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moo
 import { MORRA_COLOR } from './palette'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
+import { SPACER_MIN } from './spacer'
+import type { SpacerProps, StrollCue } from './spacer'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
 import type { Headless } from './vector'
@@ -505,6 +507,13 @@ function orcaSoon($: EngineInterface): void {
   })
 }
 
+// Czy Krux chodzi po rozmowie zamiast stać w kuźni: tryb `spacer` tam, gdzie silnik daje pływające
+// płótno. W terminalu daje je tylko na pełnym ekranie.
+function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes): boolean {
+  if (!now.spacer || !now.persona || !now.animacje || faulted.has('spacer.ts')) return false
+  return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await loadSession($)
@@ -517,7 +526,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'krux',
         description: 'Kuźnia Kruxa: persona, animacje, kowal, tło i kopalnia',
-        argumentHint: '[on|off|animacje|kowal|tlo|dzwiek|kopalnia|status]',
+        argumentHint: '[on|off|animacje|kowal|spacer|tlo|dzwiek|kopalnia|status]',
         immediate: true,
       })
     } catch (error) {
@@ -792,6 +801,8 @@ export const register: Register = on => {
     if (!now.persona || !now.animacje || (!isWorking && !now.kowal)) return next(e)
     const table = $.ui.resolve(e)
     const hasClient = 'Client' in table && !faulted.has('forge.ts')
+    // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi pusta, a w pasie zostaje sam podpis.
+    const isOut = canStroll(e, now)
     const scene = await read($, crew)
     const chronicle = await read($, lore)
     const plan = bandPlan({
@@ -808,7 +819,7 @@ export const register: Register = on => {
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,
-      hasClient: desk || hasClient,
+      hasClient: (desk || hasClient) && !isOut,
       // Desktop daje pasowi mało kolumn: z podpisem obok pokój kurczył się do minimum, bez
       // paleniska i z uciętą sztolnią. Podpis idzie nad rysunek, a pokój bierze całą szerokość.
       captionAbove: desk && 'Svg' in table,
@@ -854,13 +865,32 @@ export const register: Register = on => {
     return table.Shader({ module: './kopalnia.ts', values: await mineValues($), children: [art] })
   })
 
+  // Krux na spacerze po dole rozmowy: komórka bez szerokości obok pola wpisywania, a z niej płótno,
+  // które pływa nad tekstem. Rozmiar pływania podaje silnik.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const now = await read($, modes)
+    const table = $.ui.resolve(e)
+    const { floatColumns, floatRows, isWorking } = e.props
+    if (!canStroll(e, now) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || (!isWorking && !now.kowal)) return next(e)
+    const cue = (await read($, crew)).cues.findLast(one => one.key === 'krux' && one.kind !== 'handoff')
+    const props: SpacerProps = {
+      working: isWorking,
+      mood: (await read($, moods)).faces.Krux,
+      cue: cue === undefined ? null : ({ id: cue.until, happy: cue.kind === 'test-pass' || cue.kind === 'build-pass' || cue.kind === 'commit' } satisfies StrollCue),
+      still: await read($, still),
+      fine: e.surface === DESK_SURFACE,
+    }
+    const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
+    return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
+  })
+
   // Kopalnia pod terminalem: ten sam tryb i te same liczby co tło Desktopu. Silnik pokazuje ją tylko
   // na pełnym ekranie i tylko w pustych komórkach, więc tekstu nie zasłania.
   on('ui.render', { component: 'Underlay' }, async ($, e, next) => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !canStroll(e, now) ? FOOT_WITH_BAND : FOOT_BARE
     const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     if (height < 1) return next(e)
