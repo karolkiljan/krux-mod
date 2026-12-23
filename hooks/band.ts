@@ -33,7 +33,7 @@ export type BandInput = {
   strikes: number
   total: number
   moods: KruxMoods
-  // Kumple, których silnik widzi jako `running`, w kolejności wejścia.
+  // Kumple, których silnik widzi przy życiu, w kolejności wejścia.
   members: readonly KruxHordeMember[]
   held: KruxBubble | null
   cues?: readonly KruxCue[]
@@ -46,7 +46,7 @@ export type BandInput = {
   rows: number
   // Czy powierzchnia potrafi narysować płótno `Client`.
   hasClient: boolean
-  // Podpis stoi nad płótnem zamiast obok (Desktop): płótno bierze całą szerokość pasa.
+  // Podpis zawsze nad płótnem (Desktop, Orca): płótno bierze całą szerokość pasa.
   captionAbove?: boolean
   // Stan roboty na ścianie pokoju: czerwone testy; `blessed`: w sesji coś już padło.
   red?: boolean
@@ -56,6 +56,8 @@ export type BandInput = {
 export type BandPlan = {
   // Szara kreska nad pasem, gdy jest na nią wiersz.
   rule: boolean
+  // Podpis w jednym wierszu nad płótnem zamiast obok.
+  above: boolean
   verb: string
   target: string
   // Wyłącznie ukryci kumple: „+N z hordy”, bez licznika uderzeń.
@@ -66,8 +68,11 @@ export type BandPlan = {
 
 export function bandPlan(input: BandInput): BandPlan {
   const { working, members } = input
-  // Podpis obok płótna zabiera mu kolumny; nad płótnem nie zabiera nic.
-  const side = input.captionAbove === true ? 0 : CAPTION_COLUMNS + CAPTION_GAP
+  // Podpis obok płótna zabiera mu kolumny; nad płótnem tylko jeden wiersz. W oknie, w którym przez
+  // podpis obok nie mieści się palenisko, podpis idzie nad płótno, gdy jest na niego wiersz.
+  const beside = CAPTION_COLUMNS + CAPTION_GAP
+  const isAbove = input.captionAbove === true || (input.hasClient && input.rows >= TALL_ROWS + 2 && !hasHearth(input.columns - beside, 2) && hasHearth(input.columns, 2))
+  const side = isAbove ? 0 : beside
   const room = Math.min(STAGE_MAX, input.columns - side)
   const fit = input.hasClient ? Math.floor((room + ORC_GAP) / (ORC_WIDTH + ORC_GAP)) : 0
   // Stała liczba miejsc: płótno nie zmienia szerokości, gdy horda przychodzi i odchodzi.
@@ -87,7 +92,7 @@ export function bandPlan(input: BandInput): BandPlan {
   const lounging = handedBack || (members.length > 0 && (!working || input.waiting))
   const orcs: ForgeOrc[] = [
     // W spoczynku Krux czuwa przy palenisku; kumple odpoczywają w kwaterach.
-    { key: 'krux', face: 'Krux', scene: lounging ? 'lounge' : working ? (input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(!lounging && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) },
+    { key: 'krux', face: 'Krux', scene: lounging ? 'lounge' : working ? (input.activity?.station ?? input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(!lounging && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) },
     ...shown.map(member => ({ key: member.agentId, face: member.mate, scene: member.scene, mood: member.mate ? input.moods.faces[member.mate] : ('calm' as const), ...(member.startedAt === undefined ? {} : { workAt: member.startedAt }) })),
   ]
   // Krok kumpla, którego już nie ma na scenie, nie wisi nad nikim.
@@ -98,13 +103,14 @@ export function bandPlan(input: BandInput): BandPlan {
   const tall = input.hasClient && input.rows >= TALL_ROWS + 1 && room >= canvasColumns(slots, true)
   const height = tall ? TALL_ROWS : input.rows >= LOW_ROWS && fit >= 1 ? LOW_ROWS : 0
   const inCanvas = tall && said !== null && speaker !== undefined
-  const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : restVerb(input.strikes, input.total)
+  const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
   const spoken = said === null ? '' : said.speaker === 'Krux' ? said.text : `${said.speaker === 'ork' ? 'Ork' : said.speaker}: ${said.text}`
-  const target = !inCanvas && spoken ? spoken : working ? (input.activity?.target ?? '') : ''
+  // Na niskim pasie podpis mówi krok kumpla; myśl Kruxa ustępuje tam celowi roboty.
+  const target = !inCanvas && spoken && (said?.kind === 'step' || !input.activity?.target) ? spoken : working ? (input.activity?.target ?? '') : ''
   const tally = hidden > 0 ? `+${hidden} z hordy` : ''
   // Kreska zabiera wiersz, więc staje tylko nad pasem, który mieści się cały.
   const rule = input.rows >= Math.max(1, height) + 1
-  if (height === 0) return { rule, verb, target, tally, stage: null }
+  if (height === 0) return { rule, above: false, verb, target, tally, stage: null }
   // Orkowie chodzą po jednej podłodze przez cały pas, od podpisu do prawej krawędzi.
   const floor = Math.max(bandColumns(slots), room)
   // Chodnik tylko za pełnym pokojem na wysokim pasie i tylko, gdy mieści choć jedno przęsło.
@@ -127,5 +133,5 @@ export function bandPlan(input: BandInput): BandPlan {
     cues: (input.cues ?? []).filter(cue => cue.until > input.now),
     now: input.now,
   }
-  return { rule, verb, target, tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
+  return { rule, above: isAbove, verb, target, tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
 }

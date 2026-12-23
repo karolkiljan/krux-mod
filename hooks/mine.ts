@@ -6,6 +6,7 @@
 import type { ClientModule } from 'claude-code'
 import type { BackdropValues } from './backdrop'
 import { ANNEX_MIN, FRAME_MS, ROOM_ROWS, annexGrid, hearthRows, paint, runsOf } from './sprites'
+import { calmed } from './stage'
 
 export type MineProps = BackdropValues & {
   // Miejsce w panelu, w komórkach; piksel to pół komórki w pionie.
@@ -102,7 +103,8 @@ export function mineGrid(width: number, height: number, frame: number, values: B
   return sparks.map(row => row.join(''))
 }
 
-const Mine: ClientModule<MineProps, MineState> = (props, surface) => {
+const Mine: ClientModule<MineProps, MineState> = (given, surface) => {
+  const props = calmed(given, surface)
   const first = surface.state === undefined
   const calm = props.heat < 1
   const state = surface.state ?? { frame: 0, still: props.still, calm }

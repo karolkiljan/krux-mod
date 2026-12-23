@@ -6,7 +6,7 @@ import type { BandInput } from '../hooks/band'
 import { EMPTY_CREW, crewAfter } from '../hooks/crew'
 import { CALM, EVENT_HOLD_MS } from '../hooks/mood'
 import { ANNEX_MAX, ANNEX_MIN, hasHearth } from '../hooks/sprites'
-import { describeTool } from '../hooks/voice'
+import { describePhase, describeTool } from '../hooks/voice'
 
 const NIUCH: KruxHordeMember = { agentId: 'a1', mate: 'Niuch', scene: 'hammer', target: '' }
 const MLOT: KruxHordeMember = { agentId: 'a2', mate: 'Młot', scene: 'hammer', target: '' }
@@ -39,12 +39,37 @@ test('the band takes six rows and a rule when tall, three without the rule when 
 
 test('with the caption above, the stage takes the whole band: the room keeps its hearth and every mate slot', () => {
   // Desktop daje pasowi mniej niż 90 kolumn: z podpisem obok pokój kurczył się do minimum, bez paleniska.
-  const beside = bandPlan({ ...AT_WORK, columns: 84, rows: 12 }).stage!.props
+  const beside = bandPlan({ ...AT_WORK, columns: 84, rows: 7 }).stage!.props
   const above = bandPlan({ ...AT_WORK, columns: 84, rows: 12, captionAbove: true }).stage!.props
   expect([beside.floor, beside.slots, hasHearth(beside.floor!, beside.slots)]).toEqual([54, 2, false])
   expect([above.floor, above.slots, hasHearth(above.floor!, above.slots)]).toEqual([84, 3, true])
   // Pokój rośnie do `STAGE_MAX`, dalej idzie chodnik, jak przy podpisie obok.
   expect(bandPlan({ ...AT_WORK, columns: 160, rows: 12, captionAbove: true }).stage!.props).toMatchObject({ floor: 120, annex: 40 })
+})
+
+test('a narrow terminal lifts the caption over the stage when a row is free, so the room keeps its hearth', () => {
+  for (const columns of [75, 80, 84]) {
+    const plan = bandPlan({ ...AT_WORK, columns, rows: 8 })
+    expect([columns, plan.above, plan.stage!.height, hasHearth(plan.stage!.props.floor!, plan.stage!.props.slots)]).toEqual([columns, true, 6, true])
+    // Bez wolnego wiersza podpis zostaje obok, jak na szerokim oknie.
+    expect(bandPlan({ ...AT_WORK, columns, rows: 7 }).above).toBe(false)
+  }
+  expect(bandPlan({ ...AT_WORK, columns: 120, rows: 12 }).above).toBe(false)
+})
+
+test('between tools Krux thinks and writes where he stands, and only a long phase sends him for its own kit', () => {
+  const thinking = { ...describePhase('think', 0), startedAt: 9_000 }
+  const near = bandPlan({ ...AT_WORK, activity: { ...thinking, station: 'read' } })
+  expect([near.verb, near.stage!.props.orcs[0]!.scene]).toEqual(['Krux dumać', 'read'])
+  expect(bandPlan({ ...AT_WORK, activity: thinking }).stage!.props.orcs[0]!.scene).toBe('think')
+  // Kumpel tak samo, ale dopiero po pierwszym narzędziu: z progu nie ma jeszcze swojego stanowiska.
+  let crew = crewAfter(EMPTY_CREW, { kind: 'spawn', member: NIUCH }, 0)
+  crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: thinking }, 0)
+  expect(crew.members[0]!.scene).toBe('think')
+  crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describeTool('Grep', { pattern: 'x' }), startedAt: 9_500 } }, 0)
+  crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describePhase('write', 0), startedAt: 9_900 } }, 0)
+  expect(crew.members[0]).toMatchObject({ scene: 'torch', startedAt: 9_500 })
+  expect(crew.bubble!.text).toBe('skrobać odpowiedź')
 })
 
 test('the caption names the work, the bubble sits over its speaker', async () => {
@@ -62,8 +87,8 @@ test('the caption names the work, the bubble sits over its speaker', async () =>
 test('the resting caption keeps only the title, selected by the work done', async () => {
   for (const [strikes, total, verb] of [
     [0, 0, 'Krux tylko gadać'],
-    [7, 64, 'Krux ocierać pot'],
-    [21, 65, 'Krux pić z wiadra'],
+    [7, 64, 'Krux łapać oddech'],
+    [21, 65, 'Krux mieć zasłużony fajrant'],
   ] as const) {
     const plan = bandPlan({ ...AT_WORK, working: false, activity: null, strikes, total })
     expect([plan.verb, plan.target, plan.tally]).toEqual([verb, '', ''])
@@ -102,7 +127,7 @@ test('the hearth beats the last mate slot: Krux keeps his fire on a band beside 
     expect([columns, props.slots, hasHearth(props.floor!, props.slots)]).toEqual([columns, slots, true])
   }
   // Węższy pas nie ma miejsca na palenisko nawet przy dwóch: zostaje tyle miejsc, ile się mieści.
-  const narrow = bandPlan({ ...AT_WORK, columns: 80 }).stage!.props
+  const narrow = bandPlan({ ...AT_WORK, columns: 80, rows: 7 }).stage!.props
   expect([narrow.slots, hasHearth(narrow.floor!, narrow.slots)]).toEqual([2, false])
   // Kumpel, którego nie widać, liczy się w podpisie.
   expect(bandPlan({ ...AT_WORK, columns: 110, members: [NIUCH, MLOT] }).tally).toBe('+1 z hordy')

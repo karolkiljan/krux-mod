@@ -8,6 +8,7 @@ import type { ClientModule } from 'claude-code'
 import type { BackdropValues } from './backdrop'
 import { UNDERLAY } from './palette'
 import { runsOf } from './sprites'
+import { calmed } from './stage'
 
 export type UnderlayProps = BackdropValues & {
   // Całe okno, w komórkach.
@@ -90,7 +91,8 @@ export function underlayGrid(width: number, height: number, frame: number, value
   return grid.map(row => row.join(''))
 }
 
-const Underlay: ClientModule<UnderlayProps, UnderlayState> = (props, surface) => {
+const Underlay: ClientModule<UnderlayProps, UnderlayState> = (given, surface) => {
+  const props = calmed(given, surface)
   const live = !props.still && props.heat >= 1
   const state = surface.state ?? { frame: 0, live }
   if (surface.state === undefined) surface.every(TICK_MS, () => {

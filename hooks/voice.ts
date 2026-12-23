@@ -160,7 +160,10 @@ export function pick<T>(words: readonly T[], seed: number): T {
 }
 
 // Ten sam seed daje to samo słowo, więc spinner nie mruga przy każdym redraw.
-export function spinnerWord(mode: SpinnerMode, seed: string, scene?: KruxScene): string {
+// Bez czynności na scenie (`scene`) nic jeszcze nie przyszło, choć silnik od pierwszej chwili
+// podaje `responding`: Krux dopiero woła gońca, nie pisze.
+export function spinnerWord(given: SpinnerMode, seed: string, scene?: KruxScene): string {
+  const mode = given === 'responding' && scene === undefined ? 'requesting' : given
   const words = mode === 'tool-use' && scene !== undefined ? SCENE_WORDS[scene] : SPINNER_WORDS[mode]
   return pick(words, hashOf(seed))
 }
@@ -180,11 +183,13 @@ export function placeholderLine(sessionId: string, file: string | null): string 
   return `Np. „Krux, ${pick(asks, hashOf(sessionId))}"`
 }
 
-// Podpis kowala w spoczynku zależy od tego, ile było roboty w ostatniej turze.
-export function restVerb(turnStrikes: number, seed: number): string {
-  if (turnStrikes === 0) return pick(['Krux tylko gadać', 'Krux odłożyć młot, gadać'], seed)
-  if (turnStrikes <= 20) return pick(['Krux odpoczywać przy ogniu', 'Krux ocierać pot', 'Krux siedzieć na pniaku'], seed)
-  return pick(['Krux studzić żelazo', 'Krux prostować grzbiet', 'Krux pić z wiadra'], seed)
+// Podpis kowala w spoczynku zależy od tego, ile było roboty w ostatniej turze. Wisi do następnej
+// tury, a Krux na rysunku robi swoje (odnosi sprzęt, ziewa, pije z gościem), więc podpis nie nazywa
+// pozy ani mebla. O ogniu mówi tylko wtedy, gdy palenisko stoi (`hearth`).
+export function restVerb(turnStrikes: number, seed: number, hearth = false): string {
+  if (turnStrikes === 0) return pick(['Krux tylko gadać', 'Krux czekać na robotę'], seed)
+  if (turnStrikes <= 20) return pick([hearth ? 'Krux odpoczywać przy ogniu' : 'Krux odpoczywać w kuźni', 'Krux łapać oddech', 'Krux mieć fajrant'], seed)
+  return pick(['Krux odsapnąć po szychcie', 'Krux skończyć ciężką szychtę', 'Krux mieć zasłużony fajrant'], seed)
 }
 
 function basename(path: unknown): string {
@@ -214,7 +219,7 @@ const SHELL_KINDS: readonly [ShellKind, RegExp][] = [
   ['tear', /^(?:rm|rmdir|git (?:rm|clean|reset|restore))\b/u],
   // Odczyty, które zwykłym kodem 1 mówią „nie” albo „różne”: to nie zawał.
   ['trail', /^git (?:status|diff|log|show|blame|branch|stash list|reflog|rev-parse|ls-files|ls-remote|ls-tree|merge-base|cat-file|for-each-ref|describe|shortlog|config (?:--get\S*|-l|--list)|remote(?: (?:-v|--verbose|show|get-url)|$)|tag(?: (?:-l|--list)|$))\b|^gh (?:pr|issue|run) (?:view|list|diff|checks)\b/u],
-  ['look', /^(?:(?:ls|cat|head|tail|less|find|fd|rg|grep|tree|wc|pwd|which|file|stat|du|sed -n|diff|cmp|jq|command -v)\b|test(?!\S)|\[\[? )/u],
+  ['look', /^(?:(?:ls|cat|head|tail|less|find|fd|rg|grep|tree|wc|pwd|which|file|stat|du|diff|cmp|jq|command -v|echo|printf|sort(?!.* -(?:-output|\w*o))|uniq|cut|awk(?!.* -(?:i ?|-include[ =])inplace)|tr|column|nl|basename|dirname|realpath|readlink|date|sed(?!.* -(?:-in-place|\w*i)))(?![\w.-])|test(?!\S)|\[\[? )/u],
 ]
 
 // Scena idzie za rodzajem komendy, tak jak podpis: pieczętowanie to nie kopanie.
@@ -408,14 +413,74 @@ export function workOf(tool: string, input: Record<string, unknown>): ToolWork |
 // Rodzaj komendy powłoki dla `workOf` i dla sceny z podpisem: odczyt na początku
 // łańcucha nie może ukryć późniejszej komendy, ani jej błędu w kronice, ani roboty
 // na scenie (`ls && ./deploy.sh` to już kopanie, nie zaglądanie).
+// Słowa pętli i samo przypisanie (`S=/tmp/x`, `for f in *; do … done`) to nie robota, więc
+// łańcuch, który poza nimi tylko czyta, też tylko zagląda.
+const GLUE_AHEAD = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)+/u
+const GLUE = /^(?:for\s.*|read(?:\s.*)?|do|done|then|else|fi|[A-Za-z_]\w*=\S*)$/u
+
+// Te same drukują treść z argumentów albo potoku: przekierowane do pliku już coś piszą
+// (`echo x > a.ts`), a nie patrzą. `grep x a > /tmp/b` dalej tylko szuka.
+const PRINTERS = /^(?:echo|printf|sort|uniq|cut|awk|tr|column|nl|sed)(?![\w.-])/u
+const QUOTED = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/gu
+const HARMLESS_REDIRECT = />>?\s*(?:&\s*[\d-]|\/dev\/(?:null|stdout|stderr|tty)(?!\S))/gu
+
+function writesFile(part: string): boolean {
+  return PRINTERS.test(part) && part.replace(QUOTED, 'q').replace(HARMLESS_REDIRECT, ' ').includes('>')
+}
+
+// Podstawienia (`$(…)`, `<(…)`, odwrotne apostrofy) to osobne komendy: na zewnątrz zostaje po nich
+// jedno słowo, a o tym, czy łańcuch tylko patrzy, decydują też one (`OUT=$(./deploy.sh)`).
+// Treść heredoc to dane z własnymi cudzysłowami, więc takiego łańcucha nie rozbiera.
+function unnest(command: string): { outer: string; inner: string[] } {
+  if (/<<(?!<)/u.test(command)) return { outer: command, inner: [] }
+  const inner: string[] = []
+  let outer = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i += 1) {
+    const char = command[i]!
+    const end = quote === "'" ? -1 : char === '`' ? command.indexOf('`', i + 1) : /^(?:\$\((?!\()|[<>]\()/u.test(command.slice(i, i + 3)) && (char === '$' || quote === '') ? closeOf(command, i + 2) : -1
+    if (end >= 0) {
+      inner.push(command.slice(i + (char === '`' ? 1 : 2), end))
+      outer += '$_'
+      i = end
+      continue
+    }
+    if (char === '\\' && quote !== "'") {
+      outer += command.slice(i, i + 2)
+      i += 1
+      continue
+    }
+    if (quote === '' ? char === "'" || char === '"' : char === quote) quote = quote === '' ? char : ''
+    outer += char
+  }
+  return { outer, inner }
+}
+
+// Nawias, który zamyka podstawienie zaczęte przed `from`; -1, gdy go nie ma.
+function closeOf(command: string, from: number): number {
+  let quote = ''
+  let depth = 1
+  for (let i = from; i < command.length; i += 1) {
+    const char = command[i]!
+    if (char === '\\' && quote !== "'") i += 1
+    else if (quote !== '') quote = char === quote ? '' : quote
+    else if (char === "'" || char === '"') quote = char
+    else if (char === '(') depth += 1
+    else if (char === ')' && (depth -= 1) === 0) return i
+  }
+  return -1
+}
+
 function bashKind(command: unknown): ShellKind {
-  const kind = shellKind(command)
-  if (kind !== 'look' && kind !== 'trail') return kind
-  const onlyReads = shellParts(command).every(part => {
-    const work = shellKind(part)
-    return work === 'look' || work === 'trail'
-  })
-  return onlyReads ? kind : 'dig'
+  if (typeof command !== 'string') return 'dig'
+  const { outer, inner } = unnest(command)
+  const kind = shellKind(outer)
+  if (kind !== 'look' && kind !== 'trail' && kind !== 'dig') return kind
+  const parts = shellParts(outer).map(part => part.replace(GLUE_AHEAD, '')).filter(part => !GLUE.test(part))
+  const kinds = parts.map(part => (writesFile(part) ? 'dig' : shellKind(part)))
+  if (!inner.map(bashKind).every(work => work === 'look' || work === 'trail')) return 'dig'
+  if (kinds.length === 0 || !kinds.every(work => work === 'look' || work === 'trail')) return 'dig'
+  return kinds.includes('trail') ? 'trail' : 'look'
 }
 
 // Scena pieczęci obejmuje też push, tag i PR. Kronika liczy wyłącznie commit,
@@ -468,6 +533,11 @@ export function describeTool(tool: string, input: Record<string, unknown>, seed 
     case 'Agent':
     case 'Task':
       return { verb: pick(['Krux wołać hordę', 'Krux dąć w róg'], seed), target: clip(input.description, 40), scene: 'horn' }
+    // Workflow rozsyła całą hordę naraz; nazwę ma tylko zapisany.
+    case 'Workflow':
+      return { verb: 'Krux zwoływać całą hordę', target: clip(input.name, 40), scene: 'horn' }
+    case 'SendUserFile':
+      return { verb: 'Krux słać kruka do Morry', target: Array.isArray(input.files) ? basename(input.files[0]) : '', scene: 'raven' }
     case 'TodoWrite':
     case 'TaskCreate':
     case 'TaskUpdate':

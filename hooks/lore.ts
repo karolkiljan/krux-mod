@@ -2,7 +2,7 @@
 // Sam rysunek: model kroniki nie widzi.
 
 import type { KruxEvent, KruxLore } from '../types'
-import { isBackgroundToolCall, testsPass } from './outcome'
+import { hasRun, isBackgroundToolCall, testRun } from './outcome'
 import { isCommitCommand, workOf } from './voice'
 
 export const EMPTY_LORE: KruxLore = { testFails: 0, buildFails: 0 }
@@ -21,17 +21,20 @@ export type Recorded = {
 }
 
 // Jedno wywołanie narzędzia w kronice. Zawał to padła komenda, która coś robiła: sam `grep`
-// bez trafień albo `git diff` z kodem 1 tylko patrzyły.
-export function recordTool(lore: KruxLore, tool: string, input: Record<string, unknown>, isError: boolean, text = '', result?: unknown): Recorded {
+// bez trafień albo `git diff` z kodem 1 tylko patrzyły. `isReadOnly` mówi to samo od silnika
+// o łańcuchu, którego `workOf` nie rozpozna.
+export function recordTool(lore: KruxLore, tool: string, input: Record<string, unknown>, isError: boolean, text = '', result?: unknown, isReadOnly = false): Recorded {
   const work = workOf(tool, input)
-  if (work === null || work === 'agent' || work === 'edit' || work === 'look' || work === 'trail' || isBackgroundToolCall(tool, input, result)) return { lore, event: null }
+  if (work === null || work === 'agent' || work === 'edit' || work === 'look' || work === 'trail' || isBackgroundToolCall(tool, input, result) || !hasRun(text, isError)) return { lore, event: null }
   if (work === 'test') {
-    return testsPass(text, isError) ? { lore, event: 'test-pass' } : { lore: { ...lore, testFails: lore.testFails + 1 }, event: 'test-fail' }
+    const run = testRun(text, isError)
+    if (run === 'fail') return { lore: { ...lore, testFails: lore.testFails + 1 }, event: 'test-fail' }
+    return { lore, event: run === 'pass' ? 'test-pass' : null }
   }
   if (work === 'build') {
     return isError || BUILD_ERROR.test(text) ? { lore: { ...lore, buildFails: lore.buildFails + 1 }, event: 'build-fail' } : { lore, event: 'build-pass' }
   }
-  if (isError) return { lore, event: 'zawał' }
+  if (isError) return { lore, event: isReadOnly ? null : 'zawał' }
   if (work === 'seal' && isCommitCommand(input.command)) return { lore, event: 'commit' }
   if (work === 'tear') return { lore, event: 'tear' }
   return { lore, event: null }

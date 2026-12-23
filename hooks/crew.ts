@@ -22,7 +22,7 @@ export type CrewEvent =
   | { kind: 'mate-event'; agentId: string; event: KruxEvent }
   // Pętla kumpla skończona: oddaje zwój i schodzi ze sceny razem ze swoim krokiem.
   | { kind: 'mate-done'; agentId: string }
-  // Silnik widzi jako `running` tylko tych; reszta schodzi bez zakończenia i bez zwoju.
+  // Silnik widzi przy życiu tylko tych; reszta schodzi bez zakończenia i bez zwoju.
   | { kind: 'running'; ids: ReadonlySet<string> }
   // Minął czas znaków.
   | { kind: 'expire' }
@@ -46,7 +46,10 @@ export function crewAfter(crew: KruxCrew, event: CrewEvent, now: number): KruxCr
       if (member === undefined) return crew
       // Róg zostaje dla Kruxa: kumpel, który sam woła hordę, dalej kuje.
       const scene = event.doing.scene === 'horn' ? 'hammer' : event.doing.scene
-      const moved = members.map(other => (other === member ? { ...member, scene, target: event.doing.target, ...(event.doing.startedAt === undefined ? {} : { startedAt: event.doing.startedAt }) } : other))
+      // Między narzędziami kumpel duma i pisze przy swoim stanowisku, bez wyprawy po sprzęt.
+      const stays = (scene === 'think' || scene === 'write') && member.startedAt !== undefined && member.scene !== 'think' && member.scene !== 'write'
+      const next = stays ? member : { ...member, scene, target: event.doing.target, ...(event.doing.startedAt === undefined ? {} : { startedAt: event.doing.startedAt }) }
+      const moved = members.map(other => (other === member ? next : other))
       return { ...crew, members: moved, bubble: { kind: 'step', key: member.agentId, speaker: member.mate ?? 'ork', text: mateStep(event.doing) } }
     }
     case 'own-tool': {
