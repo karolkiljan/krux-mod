@@ -14,7 +14,12 @@ node --test tests/scripts-regression.mjs
 npx -y -p typescript@5 tsc -p .
 git diff --check
 claude plugin tag --dry-run .
+orca plugin validate . --json
+orca plugin validate orca/motyw --json
+npx -y -p typescript@5 tsc -p orca
 ```
+
+Trójka na końcu to pluginy Orca (`orca-plugin.json` w korzeniu i `orca/motyw/`). `tsc -p orca` wymaga `.orca/` z `orca plugin types .`. Wersję pluginu Orca podbija się osobno, w `orca-plugin.json` i `orca/motyw/orca-plugin.json`.
 
 `--strict` traktuje ostrzeżenia jak błędy. Testy skryptów potrzebują `.venv` z `pyte` (niżej), bez niego pomijają zrzuty ekranu. `tag --dry-run` puszcza się po commicie wydania, bo brudne drzewo odrzuca; sam tag jest potrzebny dopiero wtedy, gdy inny plugin zadeklaruje zakres wersji na ten. `tsc` potrzebuje typów z `.claude-plugin/types/`, które silnik kładzie po pierwszym `claude --plugin-dir .`.
 

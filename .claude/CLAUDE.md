@@ -18,6 +18,7 @@ tests/scripts-regression.mjs                   testy skryptów, persony, `agents
 scripts/act-sheet.ts, scripts/tui-shot.py      arkusz klatek i zrzut prawdziwego ekranu
 docs/adr/, docs/research/, docs/plans/         decyzje, dawne pomiary i plany (stan z ich daty)
 CONTEXT.md                                     słownik głosu, hordy i sceny
+orca-plugin.json, orca/                        plugin Orca „Krux: kuźnia” (panel, pasek stanu, worker czytający plik sceny z `hooks/orca.ts`); `orca/motyw/` to osobny plugin z motywem
 ```
 
 Ten plik nie stoi w korzeniu, bo `claude plugin validate --strict` odrzuca `CLAUDE.md` w korzeniu pluginu.

@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
-import Mine, { mineGrid } from '../hooks/mine'
+import Mine, { MINE_MAX_ROWS, mineGrid } from '../hooks/mine'
 import type { MineProps } from '../hooks/mine'
 import { PALETTE } from '../hooks/palette'
+import { drawHeadless, headless } from '../hooks/vector'
 
 const REST = { heat: 0.3, dust: 0, gold: 0 }
 const count = (grid: readonly string[], cells: string) => grid.join('').split('').filter(cell => cells.includes(cell)).length
@@ -62,4 +63,10 @@ test('the canvas ticks on its own clock, stops under reduced motion and stays fa
   Mine({ ...props, still: true }, surface as never)
   tick!()
   expect(surface.state).toEqual({ frame: 2, still: true, calm: false })
+})
+
+test('a canvas drawn without the engine fills the height it was given, past the terminal ceiling', () => {
+  // Panel Orca rysuje kopalnię przez `drawHeadless`; sufit `MINE_MAX_ROWS` jest tylko dla terminala.
+  const tree = drawHeadless(Mine, { ...REST, columns: 68, rows: MINE_MAX_ROWS + 34, still: false }, headless())
+  expect(tree.props.children?.length).toBe(MINE_MAX_ROWS + 34)
 })

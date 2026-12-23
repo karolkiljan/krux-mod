@@ -72,11 +72,46 @@ Trzech kumpli ma własny typ subagenta, więc Krux może ich naprawdę wysłać:
 
 Żaden z nich nie ma narzędzi edycji. Grom (kuźnia), Ochra (frontend) i Lont (rozbiórka) wychodzą na scenę, gdy opis zwykłego subagenta zaczyna się od ich imienia. Kiedy wołać kogo, mówi skill `krux-mod:krux-horda`, który model ładuje sam, gdy go potrzebuje.
 
+## Orca
+
+Repo jest też dwoma pluginami [Orca](https://github.com/stablyai/orca), osobnymi od moda:
+
+- **`orca/motyw`: Krux: kopalnia.** Motyw aplikacji i terminala w kolorach palety moda: ciemna skała, zielona skóra orka, iskra z paleniska. Wymaga Orca `>=1.4.246`. Sam plik danych, bez kodu; instalacja nie wymaga zgody.
+- **Korzeń repo (`orca-plugin.json`): Krux: kuźnia.** Panel boczny z tym samym pokojem i hordą co pas nad promptem oraz żywą kopalnią pod nim, a na pasku stanu czynność Kruxa. Rysuje go ten sam kod płótna (`hooks/forge.ts`, `hooks/mine.ts`) co Desktop, jako SVG. Scenę podaje mod: w sesji Claude Code uruchomionej z Orca zapisuje plik sceny po zmianie stanu kuźni (`hooks/orca.ts`), a worker pluginu czyta katalog `~/.claude/krux-mod/orca/` i spośród sesji agentów obszaru roboczego na wierzchu Orca wybiera sesję agenta, który ostatnio ruszył się w Orca; scena innego obszaru roboczego do kuźni nie trafia. Bez pliku sceny tego obszaru (inny agent, mod wyłączony) kuźnia pokazuje sam stan pracy agenta. Wymaga Orca `>=1.4.248`.
+
+Instalacja kuźni bezpośrednio z repozytorium:
+
+```bash
+orca plugin install karolkiljan/krux-mod --ref main --json
+```
+
+`--ref main` wskazuje gałąź do instalacji i aktualizacji. Pierwsza komenda kuźni kończy się `approval_required` (kod wyjścia `3`) i niczego nie instaluje. Orca pokaże wydawcę, repozytorium, zakres dostępu oraz komendę z `--approve <fingerprint>`; po przejrzeniu tych danych i wyrażeniu zgody Morra uruchomi dokładnie wskazaną komendę. Zgoda obejmuje kod `trusted-worker` działający z dostępem konta użytkownika na hoście Orca, zdarzenia `agent.status.changed` i listę agentów obszaru roboczego na wierzchu (`agents.list`) z `agent:read`, panel, komendę i pasek stanu. Worker tworzy i obserwuje `~/.claude/krux-mod/orca/`, czyta pliki sceny moda i usuwa zakończone pliki starsze niż 24 godziny.
+
+Aktualizacja kuźni z gałęzi `main`:
+
+```bash
+orca plugin update karolkiljan.krux-kuznia --json
+```
+
+Opcjonalna instalacja samego motywu z podkatalogu repozytorium:
+
+```bash
+orca plugin install https://github.com/karolkiljan/krux-mod/tree/main/orca/motyw --json
+```
+
+Motyw nie uruchamia kodu ani nie prosi o zgodę. Aktualizacja:
+
+```bash
+orca plugin update karolkiljan.krux-motyw --json
+```
+
+Persona i horda zostają w modzie: Orca nie dotyka promptu.
+
 ## Koszt i uprawnienia
 
 Persona siedzi w prompcie systemowym każdej sesji. Opisy skilla i kumpli to do tego ok. 350 tokenów (`claude plugin details`).
 
-Mod to kod uruchamiany z uprawnieniami użytkownika. Czyta `voice/persona.md`, ustawienia (`prefersReducedMotion`), listę komend i listę agentów, a wyniki narzędzi ogląda po to, żeby dobrać scenę i minę. Nie uruchamia żadnych komend, nie decyduje o zgodach na narzędzia i nic nie wysyła. Zapisuje tylko stan swoich trybów; po aktualizacji z wersji 0.27 i starszych kasuje z własnego magazynu dawną pamięć hordy. Pełna lista: `claude plugin validate .`.
+Mod to kod uruchamiany z uprawnieniami użytkownika. Czyta `voice/persona.md`, ustawienia (`prefersReducedMotion`), listę komend i listę agentów, a wyniki narzędzi ogląda po to, żeby dobrać scenę i minę. Nie uruchamia żadnych komend, nie decyduje o zgodach na narzędzia i nic nie wysyła. Zapisuje stan swoich trybów, a w sesji uruchomionej z Orca także jeden plik sceny na sesję, `~/.claude/krux-mod/orca/<id sesji>.json`; czyta do tego zmienne `ORCA_APP_VERSION`, `ORCA_AGENT_SESSION_ID` i `HOME`. Po aktualizacji z wersji 0.27 i starszych kasuje z własnego magazynu dawną pamięć hordy. Pełna lista: `claude plugin validate .`.
 
 ## Rozwój
 
@@ -85,9 +120,12 @@ claude plugin validate --strict .
 claude plugin test .
 node --test tests/scripts-regression.mjs
 npx -y -p typescript@5 tsc -p .
+orca plugin validate .
+orca plugin validate orca/motyw
+npx -y -p typescript@5 tsc -p orca
 ```
 
-`tsc` potrzebuje typów silnika z `.claude-plugin/types/`; kładzie je pierwsze `claude --plugin-dir .`. Kontrakt hooków leży w `hooks/CLAUDE.md`, a powód, dla którego mod niczego nie pilnuje, w `docs/adr/0002-klimat-nie-straznik.md`.
+`tsc` potrzebuje typów silnika z `.claude-plugin/types/`; kładzie je pierwsze `claude --plugin-dir .`. Trzy ostatnie komendy dotyczą pluginów Orca; `tsc -p orca` potrzebuje do tego typów z `orca plugin types .` (`.orca/`). Kontrakt hooków leży w `hooks/CLAUDE.md`, a powód, dla którego mod niczego nie pilnuje, w `docs/adr/0002-klimat-nie-straznik.md`.
 
 ## Licencja
 

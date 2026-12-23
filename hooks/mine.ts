@@ -18,7 +18,8 @@ export type MineProps = BackdropValues & {
 // `still` i `calm` (spoczynek) z ostatniego rysunku; zegar płótna nie widzi propsów, więc czyta je stąd.
 type MineState = { frame: number; still: boolean; calm: boolean }
 
-// Największe płótno: większe drzewo przekracza limit silnika i gasi panel.
+// Największe płótno w terminalu: większe drzewo przekracza limit silnika i gasi panel. Tnie wołający
+// (`register.ts`), bo panel Orca (`orca/kuznia/`) rysuje bez silnika i wypełnia całą wysokość.
 export const MINE_MAX_COLUMNS = 140
 export const MINE_MAX_ROWS = 56
 
@@ -118,8 +119,8 @@ const Mine: ClientModule<MineProps, MineState> = (props, surface) => {
   }
   if (first || state.still !== props.still || state.calm !== calm) surface.setState({ ...state, still: props.still, calm })
   const { Box, Text } = surface.elements
-  const columns = Math.min(MINE_MAX_COLUMNS, props.columns, surface.columns > 0 ? surface.columns : props.columns)
-  const rows = Math.min(MINE_MAX_ROWS, props.rows, surface.rows > 0 ? surface.rows : props.rows)
+  const columns = surface.columns > 0 ? Math.min(surface.columns, props.columns) : props.columns
+  const rows = surface.rows > 0 ? Math.min(surface.rows, props.rows) : props.rows
   const lines = runsOf(mineGrid(columns, rows * 2, state.frame, props, !props.still), 1)
   return Box({
     flexDirection: 'column',

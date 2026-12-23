@@ -29,6 +29,7 @@ kopalnia.ts        shader tła (`Shader`)
 sound.ts           dźwięk kuźni do motywu Desktopu (`ThemeSound`)
 underlay.ts        kopalnia pod terminalem (`Client` w miejscu `Underlay`)
 mine.ts            płótno panelu Kopalnia (`Client`)
+orca.ts            most do Orca: kształt i ścieżka pliku sceny (`OrcaScene`), klucz bez czasu zapisu, odczyt odporny na obcą wersję; czyta go też plugin Orca (`orca/`)
 ```
 
 Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:EKSPORT|gesty> <plik.png> [czynność|gest]`.
@@ -51,6 +52,8 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 |---|---|---|
 | `session.start` | zawsze | tryby z `$.store`, `prefersReducedMotion`, persona z `voice/`, toast, gdy działa też plugin `krux`, rejestracja `/krux`; po starcie `sweepStore` kasuje klucze starych wersji (`memory.*`, zniesione `mode.*`) |
 | `classic.SessionStart` | `clear`, `resume`, `fork` | tryby, ruch, jasny motyw i tło od nowa, bo te komendy zerują `$.state`, a `session.start` nie wraca |
+| `state.set` | własny atom sceny, sesja z Orca (`ORCA_APP_VERSION` i `HOME`) | most do Orca: po `ORCA_SCENE_DEBOUNCE` ms jeden zapis pliku sceny (`~/.claude/krux-mod/orca/<id sesji>.json`), tylko przy innej treści niż ostatni udany zapis; poza Orca nic, zmiennych nie czyta drugi raz do nowego startu sesji |
+| `session.end` | sesja z Orca | plik sceny z `ended: true`, więc worker Orca ją pomija |
 | `command.run` `/krux` | argumenty | przełącznik trybu, `status`, `kopalnia` (panel), pomoc albo panel kuźni |
 
 ### Tura i narzędzia
@@ -119,6 +122,12 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Dymek liczy komórki terminala i nie dzieli grafemów; tekst idzie w kolorze terminala, ramka w kolorze mówcy.
 - Każdy kolor interfejsu ma jedno źródło (test w `tests/scripts-regression.mjs`).
 - Desktop rysuje `Client` jako divy z przerwami, dlatego pas i panel idą tam jako `Svg` z `vector.ts`.
+
+### Orca
+
+- Mod podaje pluginowi Orca (`orca-plugin.json`, `orca/`) dane wejściowe pasa, nie klatki: panel sam liczy `bandPlan` pod swoją szerokość i tyka zegarem płótna, więc mod nie trzyma zegara dla Orca. Nowy atom, z którego bierze scena pasa, dochodzi do matchera `state.set`.
+- Plik powstaje tylko w sesji z Orca. Mod plików nie kasuje, sprząta je worker: skończone po dobie, ciche ponad 12 h pomija.
+- Panel bierze kod z `hooks/` wprost, więc moduły płótna zostają czyste (bez `$`, importy względne): inaczej Orca nie załaduje panelu.
 
 ### Kumple
 

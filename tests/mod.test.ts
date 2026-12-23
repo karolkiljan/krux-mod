@@ -672,12 +672,14 @@ test('a mate done with his loop goes back to his cot, then the stage is Krux alo
 test('waiting on a foreground Agent, Krux puts his feet up', async ($, on) => {
   let release = () => {}
   const agentGate = new Promise<void>(resolve => (release = resolve))
-  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }] })
+  let reach = () => {}
+  const reached = new Promise<void>(resolve => (reach = resolve))
+  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }], onToolCall: () => reach() })
   await start($)
   await $.turn.start({ text: 'szukaj', turnId: 't1' })
   const call = $.tool.call({ tool: 'Agent', description: 'Niuch: zwiad', prompt: 'Niuch, zwiad.' } as unknown as Parameters<Engine['tool']['call']>[0])
   // Hook wywołania biegnie dalej, aż silnik zawiśnie na bramce `Agent`.
-  for (let tick = 0; tick < 50; tick += 1) await Promise.resolve()
+  await reached
   await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, maxRows: 5 } })
   expect(await ui.find({ type: 'Text', text: 'Krux czekać na hordę' })).toBeDefined()
@@ -690,11 +692,13 @@ test('waiting on a foreground Agent, Krux puts his feet up', async ($, on) => {
 test('a mate done hands his scroll over the band, and Krux takes it on the sofa, not with the horn', async ($, on) => {
   let release = () => {}
   const agentGate = new Promise<void>(resolve => (release = resolve))
-  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }] })
+  let reach = () => {}
+  const reached = new Promise<void>(resolve => (reach = resolve))
+  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }], onToolCall: () => reach() })
   await start($)
   await $.turn.start({ text: 'szukaj', turnId: 't1' })
   const call = $.tool.call({ tool: 'Agent', description: 'Niuch: zwiad', prompt: 'Niuch, zwiad.' } as unknown as Parameters<Engine['tool']['call']>[0])
-  for (let tick = 0; tick < 50; tick += 1) await Promise.resolve()
+  await reached
   await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad' }))
   await $.turn.complete({ answer: 'jest', durationMs: 10, isAborted: false, turnId: 'sub', reason: 'answer', agentId: 'a1' })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -708,11 +712,13 @@ test('a mate done hands his scroll over the band, and Krux takes it on the sofa,
 test('the old Task tool name puts Krux on the sofa too', async ($, on) => {
   let release = () => {}
   const agentGate = new Promise<void>(resolve => (release = resolve))
-  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }] })
+  let reach = () => {}
+  const reached = new Promise<void>(resolve => (reach = resolve))
+  engine(on, new Map(), { agentGate, agents: [{ id: 'a1', status: 'running' }], onToolCall: () => reach() })
   await start($)
   await $.turn.start({ text: 'szukaj', turnId: 't1' })
   const call = $.tool.call({ tool: 'Task', description: 'Niuch: zwiad', prompt: 'Niuch, zwiad.' } as unknown as Parameters<Engine['tool']['call']>[0])
-  for (let tick = 0; tick < 50; tick += 1) await Promise.resolve()
+  await reached
   await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: 'Krux czekać na hordę' })).toBeDefined()
