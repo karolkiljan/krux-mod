@@ -108,6 +108,9 @@ let persona = ''
 let pendingNote: string | null = null
 // Płótna `Client`, które w tej sesji padły: ich miejsca rysują sam tekst.
 const faulted = new Set<string>()
+// Powierzchnie, na których system prosi o mniej ruchu. Wie to tylko płótno `Client`, więc mówi o tym
+// `spacer.ts`; ustawienie Claude Code siedzi osobno, w `still`. Pamięć modułu przeżywa `/clear`.
+const calmSurfaces = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
@@ -514,6 +517,14 @@ function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }
   return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
 }
 
+// Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
+// spaceru: bez niego nikt by go nie odwołał, a kuźnia sama pyta swoją powierzchnię.
+function strollOn(e: Parameters<typeof canStroll>[0], now: KruxModes, isStill: boolean): { isStill: boolean; isOut: boolean } {
+  const strolls = canStroll(e, now, isStill)
+  const isCalm = strolls && calmSurfaces.has(e.surface)
+  return { isStill: isStill || isCalm, isOut: strolls && !isCalm }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await loadSession($)
@@ -718,6 +729,21 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Płótno spaceru mówi, czy system ogranicza ruch. Wtedy zostaje puste, a Krux wraca do kuźni w
+  // pasie; samo płótno stoi dalej, bo tylko ono powie, że ruch znów wolno.
+  on('ui.message', async ($, e, next) => {
+    const { surface } = e
+    if (e.component === 'BesidePrompt' && e.element === 'spacer') {
+      const isReduced = (e.data as { isMotionReduced?: unknown } | null)?.isMotionReduced === true
+      if (isReduced !== calmSurfaces.has(surface)) {
+        if (isReduced) calmSurfaces.add(surface)
+        else calmSurfaces.delete(surface)
+        $.ui.invalidate('ui.render')
+      }
+    }
+    return next(e)
+  })
+
   // Słowo spinnera po orkowemu; to samo słowo przez całą turę.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     if (!(await read($, modes)).persona || e.props.message !== null) return next(e)
@@ -804,8 +830,7 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const hasClient = 'Client' in table && !faulted.has('forge.ts')
     // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi pusta, a w pasie zostaje sam podpis.
-    const isStill = await read($, still)
-    const isOut = canStroll(e, now, isStill)
+    const { isStill, isOut } = strollOn(e, now, await read($, still))
     const scene = await read($, crew)
     const chronicle = await read($, lore)
     const plan = bandPlan({
@@ -894,8 +919,8 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const isStill = await read($, still)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !canStroll(e, now, isStill) ? FOOT_WITH_BAND : FOOT_BARE
+    const { isStill, isOut } = strollOn(e, now, await read($, still))
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !isOut ? FOOT_WITH_BAND : FOOT_BARE
     const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     if (height < 1) return next(e)
