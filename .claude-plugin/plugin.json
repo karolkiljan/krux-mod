@@ -1,8 +1,8 @@
 {
   "name": "krux-mod",
   "displayName": "Krux mod",
-  "version": "0.27.2",
-  "description": "Krux jako mod Claude Code: polska persona technicznego orka w prompcie systemowym, kotwica głosu w każdej turze, komenda /krux z panelem kuźni i animowany kowal nad promptem.",
+  "version": "0.28.0",
+  "description": "Krux jako mod Claude Code: polska persona technicznego orka, animowany kowal i horda nad promptem, kopalnia w panelu albo za rozmową i komenda /krux.",
   "author": {
     "name": "Karol Kiljan",
     "url": "https://github.com/karolkiljan"

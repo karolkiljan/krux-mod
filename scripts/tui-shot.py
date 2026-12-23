@@ -7,7 +7,7 @@ Ten skrypt odpala `claude` w pseudoterminalu, gra kroki i wypisuje ekran tekstem
   python3 -m venv .venv && .venv/bin/pip install pyte
   .venv/bin/python scripts/tui-shot.py --cols 180 --rows 45 \
       --cmd 'claude --model haiku' \
-      'until:Try:30' 'type:Powiedz jedno słowo.' 'key:enter' 'until:⚒ Krux:90' 'wait:3' 'shot'
+      'until:Np.:30' 'type:Powiedz jedno słowo.' 'key:enter' 'until:⚒ Krux:90' 'wait:3' 'shot'
 
 Kroki: `wait:S`, `type:tekst`, `key:enter|esc|tab|up|down|ctrl-c`,
 `until:regex:S` (czeka, aż ekran pasuje), `shot` (tekst ekranu),

@@ -61,5 +61,5 @@ test('the canvas ticks on its own clock, stops under reduced motion and stays fa
   expect(starts).toBe(1)
   Mine({ ...props, still: true }, surface as never)
   tick!()
-  expect((surface.state as { frame: number; still: boolean })).toEqual({ frame: 2, still: true })
+  expect(surface.state).toEqual({ frame: 2, still: true, calm: false })
 })

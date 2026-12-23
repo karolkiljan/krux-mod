@@ -1,4 +1,4 @@
-import { STAND, at, draw, line, pingPong, stander } from '../stage'
+import { at, draw, line, pingPong, stander } from '../stage'
 import type { Act, Frame, Layer, Point } from '../stage'
 
 // Dumanie: porównanie ciężarów, liczenie kamieni na palcach i wybór drogi na mapie.

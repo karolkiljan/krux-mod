@@ -1270,12 +1270,12 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (props, surface) => {
   const said = props.variant === 'band' ? props.bubble : null
   const speaker = said === null ? undefined : actors[said.key]
   // W głębi pomieszczenia ork nie gada: dymek zasłoniłby ścianę, do której właśnie idzie,
-  // a w progu drzwi samego orka. Wyjątek to wtręt po zdarzeniu: tego przemilczeć nie wolno.
+  // a w progu drzwi samego orka.
   const deepIn = speaker !== undefined && (speaker.errand !== undefined || (room && sillLift(speaker, frame) > 0))
   // Tak samo, gdy mówca gada akurat znakami nad głową (posiady, kości, zagadywanie): dymek z tekstem
   // ustępuje im na czas scenki, bo stałby w tych samych wierszach.
   const signing = said !== null && ((duet !== undefined && duet.at !== null && SIGN_DUETS.has(duet.kind) && inDuet(said.key)) || (stride?.phase === 'peek' && stroll?.peek?.key === said.key))
-  const quiet = (deepIn || signing) && !(props.cues ?? []).some(cue => cue.key === said?.key && cue.kind !== 'handoff')
+  const quiet = deepIn || signing
   const talking = said !== null && speaker !== undefined && speaker.leftAt === null && !quiet && !waiting(speaker, frame) ? said : null
   const spoken = talking === null ? '' : props.still ? talking.text : graphemes(talking.text).slice(0, Math.max(1, (frame - speech.at + 1) * 3)).join('')
   const bubbleText = talking !== null ? bubbleAt(spoken, standsAt[said!.key] ?? speaker!.home, width, headsAt[said!.key] ?? standsAt[said!.key] ?? speaker!.home) : props.variant === 'band' && props.bubbleRows ? [' ', ' ', ' '] : []

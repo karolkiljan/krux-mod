@@ -1,5 +1,7 @@
 # Zakaz ruchów nieodwracalnych u Lonta stoi w prompcie, nie w blokadzie
 
+Stan: nieaktualne od 0.28.0, bo `agents/lont.md` zniesiony (`docs/adr/0002-klimat-nie-straznik.md`). Zasada „zgody na narzędzia obsługuje wyłącznie silnik” obowiązuje dalej.
+
 Lont (`agents/lont.md`) ma Bash, a zakaz `git reset --hard`, `git clean`, `rm -rf` i podobnych stoi tylko w jego prompcie; zgodę na każde wywołanie daje silnik, tak samo jak w głównej pętli. Mod nie blokuje narzędzi sam, bo Lont nie może więcej niż Krux w tej samej sesji (te same zgody, `permissionMode` rodzica): blokada tylko u kumpla chroniłaby wąski przypadek, a obok zgód silnika stawiałaby drugą ścieżkę, której testy moda nie widzą.
 
 ## Rozważone opcje

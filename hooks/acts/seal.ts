@@ -1,4 +1,4 @@
-import { STAND, draw, line, pingPong, stander } from '../stage'
+import { draw, line, pingPong, stander } from '../stage'
 import type { Act, Frame, Layer } from '../stage'
 
 // Zatwierdzanie roboty: pieczęć w wosku, prasa i przewiązany zwój.

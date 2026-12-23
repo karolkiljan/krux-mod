@@ -1,8 +1,8 @@
-// Ruch tła Desktopu (tryb `tlo`): iskry znad paleniska, pył ze stropu i błysk rudy nad sceną
-// z `backdrop.ts`. Język shaderów silnika ('claude-code/shader'): silnik czyta ten plik i go nie
+// Ruch tła Desktopu (tryb `tlo`): iskry znad paleniska, pył ze stropu, błysk rudy i iskry spod
+// kliknięcia nad sceną z `backdrop.ts`. Język shaderów silnika ('claude-code/shader'): silnik czyta ten plik i go nie
 // uruchamia. Liczby `heat`, `dust`, `gold` podaje mod (`backdropValues`); czas liczy aplikacja.
 
-import { abs, clamp, floor, fract, max, mod, picture, shader, sin, size, smoothstep, step, time, values, vec2, vec3, vec4 } from 'claude-code/shader'
+import { abs, clamp, floor, fract, max, mod, picture, pointers, shader, sin, size, smoothstep, step, time, values, vec2, vec3, vec4 } from 'claude-code/shader'
 
 const state = values({ heat: [0, 1], dust: [0, 1], gold: [0, 1] })
 
@@ -15,6 +15,11 @@ const VIEW_WIDE = 320
 const VIEW_TALL = 200
 const HEARTH_X = 96
 const HEARTH_UP = 34
+// Kliknięcie w odsłonięte tło: tyle iskier, tyle sekund lotu, rozrzut w bok i opadanie w punktach.
+const HIT_SPARKS = 6
+const HIT_SECONDS = 0.7
+const HIT_SPREAD = 44
+const HIT_FALL = 210
 
 // Los z liczby. Mnożnik mały: liczby to 32-bitowe floaty i przy 43758 ułamek miał 256 stopni,
 // więc co 256. kolumna losowała równe 0 i świeciła na stałe, choć próg też był 0.
@@ -54,6 +59,18 @@ const mine = picture(p => {
   const glint = step(0.994, grain) * smoothstep(0, 0.15, blink) * (1 - smoothstep(0.15, 0.5, blink)) * state.gold
   color = vec3(color + vec3(0.95, 0.76, 0.3) * glint)
   alpha = alpha + glint
+  // Młot w skałę: kliknięcie w tło wyrzuca iskry łukiem na boki. Nad aplikacją (`over`) cisza.
+  // Piksel pyta tylko o tę iskrę, w której smudze stoi: pętla po wszystkich psuła ostrość tła.
+  for (const hit of pointers) {
+    const age = max(hit.age, 0.01)
+    const lane = clamp(floor((p.point.x - hit.at.x) / (HIT_SPREAD * age) + HIT_SPARKS * 0.5), 0, HIT_SPARKS - 1)
+    const lot = fract(lane * 0.618 + 0.2)
+    const x = hit.at.x + (lane - (HIT_SPARKS - 1) * 0.5) * HIT_SPREAD * age
+    const y = hit.at.y + (90 + 110 * lot - HIT_FALL * age) * age
+    const lit = hit.down * (1 - hit.over) * clamp(1 - age / HIT_SECONDS, 0, 1) * step(abs(cell.x - floor(x / CELL)), 0.5) * step(abs(cell.y - floor(y / CELL)), 0.5)
+    color = vec3(color + vec3(1, 0.6 + 0.3 * lot, 0.15) * lit)
+    alpha = alpha + lit
+  }
   // Żar: ciepła poświata wokół paleniska przy robocie, czerwieńsza przy czerwonych testach.
   const warm = (1 - smoothstep(0, 0.45, p.uv.y)) * (1 - smoothstep(0, size.x * 0.5, abs(p.point.x - mouth.x))) * 0.14 * state.heat
   color = vec3(color + vec3(0.95, 0.45 - 0.25 * state.dust, 0.1) * warm)
