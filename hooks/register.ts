@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentStatus, EngineInterface, Register, Timer } from 'claude-code'
+import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElement, Timer } from 'claude-code'
 
 import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
@@ -17,6 +17,7 @@ import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps, StrollCue } from './spacer'
+import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
 import type { Headless } from './vector'
@@ -77,6 +78,11 @@ const LONG_TURN_MS = 300_000
 // zostają samo pole i stopka.
 const FOOT_WITH_BAND = 14
 const FOOT_BARE = 7
+// Tryb `czat`: okienko zostawia wolną co szóstą kolumnę okna po stronie drugiego mówcy. Głowa Kruxa
+// z odstępem ma `CHAT_HEAD` kolumn i w węższym oknie znika, bo zabierałaby miejsce tekstowi.
+const CHAT_HEAD = 8
+const CHAT_HEAD_COLUMNS = 100
+const chatGap = (columns: number) => Math.floor(columns / 6)
 // Węższe okno zostawia logo silnikowi.
 const WELCOME_COLUMNS = 40
 // Co tyle sprawdzamy, czy wysłani kumple jeszcze żyją. Czekający na własnego agenta albo robotę
@@ -517,6 +523,11 @@ function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }
   return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
 }
 
+// Nieruchome piksele poza płótnem: logo nowej sesji i głowa w trybie `czat`.
+function pixelRows(rows: readonly string[], Box: ClientElements['Box'], Text: ClientElements['Text']): RenderElement[] {
+  return runsOf(rows, 1).map((runs, y) => Box({ key: `krux-${y}`, flexDirection: 'row', children: runs.map(run => Text({ ...(run.color === undefined ? {} : { color: run.color }), ...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor }), children: [run.text] })) }))
+}
+
 // Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
 // spaceru: bez niego nikt by go nie odwołał, a kuźnia sama pyta swoją powierzchnię.
 function strollOn(e: Parameters<typeof canStroll>[0], now: KruxModes, isStill: boolean): { isStill: boolean; isOut: boolean } {
@@ -774,7 +785,7 @@ export const register: Register = on => {
       flexDirection: 'row',
       columnGap: 2,
       children: [
-        Box({ flexDirection: 'column', flexShrink: 0, children: runsOf(walkerRows(0, 'Krux'), 1).map((runs, y) => Box({ key: `krux-${y}`, flexDirection: 'row', children: runs.map(run => Text({ ...(run.color === undefined ? {} : { color: run.color }), ...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor }), children: [run.text] })) })) }),
+        Box({ flexDirection: 'column', flexShrink: 0, children: pixelRows(walkerRows(0, 'Krux'), Box, Text) }),
         Box({
           flexDirection: 'column',
           children: [
@@ -804,6 +815,23 @@ export const register: Register = on => {
     if (e.surface !== GRID_SURFACE || !(await read($, modes)).persona) return next(e)
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
+    if ((await read($, modes)).czat) {
+      // Bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi w wierszu
+      // na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
+      const columns = e.viewport?.columns ?? 0
+      const hasRoom = columns >= CHAT_HEAD_COLUMNS
+      const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
+      const bubble = Box({ key: 'bubble', flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginRight: chatGap(columns), marginLeft: hasRoom && !opens ? CHAT_HEAD : 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], children: [Box({ marginTop: -1, children: [theirs] })] })
+      if (!hasRoom || !opens) return bubble
+      // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
+      // głowy wystawałby pod tekst i trafiał do schowka.
+      const text = e.props.text.trim()
+      const room = columns - chatGap(columns) - CHAT_HEAD - 6
+      const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
+      const rows = walkerRows(0, 'Krux')
+      const head = Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) })
+      return Box({ flexDirection: 'row', children: [head, bubble] })
+    }
     const block = Box({ borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], marginBottom: -1, children: [Box({ marginTop: -1, children: [theirs] })] })
     if (!e.props.isFirstOfReply || !claimPlate(e.requestId)) return block
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] })
@@ -814,6 +842,9 @@ export const register: Register = on => {
     if (e.surface !== GRID_SURFACE || !fromPerson(e.props.origin) || !(await read($, modes)).persona) return next(e)
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
+    if ((await read($, modes)).czat) {
+      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(e.viewport?.columns ?? 0), paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
+    }
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: MORRA_COLOR, children: [NAMEPLATE.morra] })] })
     return Box({ flexDirection: 'column-reverse', children: [theirs, plate] })
   })

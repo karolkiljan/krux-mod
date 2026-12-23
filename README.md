@@ -38,13 +38,14 @@ Nie włączaj moda razem z pluginem [Krux](https://github.com/karolkiljan/krux):
 
 | Komenda | Skutek |
 |---|---|
-| `/krux` | panel kuźni: tryby pod klawiszami 1–6 i spis hordy |
+| `/krux` | panel kuźni: tryby pod klawiszami 1–7 i spis hordy |
 | `/krux on` / `/krux off` | persona i cały wygląd / zwykły Claude Code; kopalnia za rozmową ma osobny tryb `tlo` |
 | `/krux animacje [on\|off]` | kowal nad promptem |
 | `/krux kowal [on\|off]` | kowal zostaje nad promptem także w spoczynku |
 | `/krux spacer [on\|off]` | próba: Krux wychodzi z kuźni i chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie; domyślnie off |
 | `/krux tlo [on\|off]` | kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie; domyślnie off |
 | `/krux dzwiek [on\|off]` | dźwięk kuźni razem z tłem, tylko Desktop; gra dopiero po włączeniu głośnika na pasku tytułu |
+| `/krux czat [on\|off]` | próba: rozmowa jak w komunikatorze, Krux z lewej z głową i kreską, Morra z prawej na tle, tylko terminal; rysunek przy odpowiedzi nie wchodzi do kopiowanego tekstu; domyślnie off |
 | `/krux kopalnia` | żywy przekrój kopalni w panelu obok rozmowy |
 | `/krux status` | stan trybów |
 

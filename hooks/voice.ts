@@ -3,9 +3,9 @@
 
 import type { KruxActivity, KruxMode, KruxModes, KruxScene } from '../types'
 
-export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, spacer: false, tlo: false, dzwiek: true }
+export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, spacer: false, tlo: false, dzwiek: true, czat: false }
 
-export const MODES: readonly KruxMode[] = ['persona', 'animacje', 'kowal', 'spacer', 'tlo', 'dzwiek']
+export const MODES: readonly KruxMode[] = ['persona', 'animacje', 'kowal', 'spacer', 'tlo', 'dzwiek', 'czat']
 
 // Prośby, które pisze człowiek: Enter w terminalu, telefon przez most, host SDK,
 // ping właściciela ze Slacka, kanał i kontynuacja akcji UI. Plugin może przekazać
@@ -51,6 +51,7 @@ const MODE_WORDS: Record<string, KruxMode> = {
   tło: 'tlo',
   dzwiek: 'dzwiek',
   dźwięk: 'dzwiek',
+  czat: 'czat',
 }
 
 export function parseCommand(args: string): KruxCommand {
@@ -98,6 +99,8 @@ export function userLine(mode: KruxMode, on: boolean): string {
       return on ? 'Tło włączone: kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie.' : 'Tło wyłączone: wraca zwykły wygląd.'
     case 'dzwiek':
       return on ? 'Dźwięk włączony: kuźnia gra na Desktopie razem z tłem, po naciśnięciu głośnika na pasku tytułu.' : 'Dźwięk wyłączony: tło zostaje nieme.'
+    case 'czat':
+      return on ? 'Czat włączony: w terminalu rozmowa jak w komunikatorze, Krux z lewej, Morra z prawej.' : 'Czat wyłączony: wracają zwykłe wiadomości z kreską.'
   }
 }
 
@@ -113,6 +116,7 @@ export const HELP = [
   '/krux spacer [on|off] — Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
   '/krux tlo [on|off] — kopalnia za rozmową (Desktop i terminal na pełnym ekranie)',
   '/krux dzwiek [on|off] — dźwięk kuźni razem z tłem (Desktop)',
+  '/krux czat [on|off] — rozmowa jak w komunikatorze (terminal)',
   '/krux kopalnia — żywa kopalnia w panelu obok rozmowy',
   '/krux status — stan trybów',
 ].join('\n')

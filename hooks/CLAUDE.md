@@ -80,6 +80,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `Welcome` | persona `on`, okno od `WELCOME_COLUMNS` | Krux zamiast maskotki, obok te same dane co u silnika |
 | `AssistantMessage` | terminal, persona `on` | kreska z lewej (zielona po zielonych i commicie, czerwona po smrodzie), na pierwszym bloku tury tabliczka `⚒ Krux` |
 | `UserMessage` | terminal, persona `on`, `fromPerson` | tabliczka `Morra` |
+| `AssistantMessage`, `UserMessage` | jak wyżej i tryb `czat` (domyślnie off) | Krux z lewej przy kresce, Morra z prawej na tle, bez tabliczek; głowa Kruxa tylko przy pierwszym bloku i od `CHAT_HEAD_COLUMNS` kolumn, dalsze bloki stoją równo z pierwszym; zwęża margines, nie `width` |
 | `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`); bez płótna jedna linia tekstu |
 | `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, bez `prefersReducedMotion`, Desktop albo terminal na pełnym ekranie; w spoczynku także `kowal` `on` | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy); pas zostaje wtedy samym podpisem, bo dwóch Kruxów naraz nie ma |
 | `ui.message` | płótno `spacer` mówi o `isMotionReduced` | ruch ogranicza sam system: Krux stoi w kuźni jak przy `prefersReducedMotion`, a puste płótno spaceru zostaje, żeby powiedzieć, gdy ruch wróci |
@@ -104,6 +105,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Ścieżki `Client` i `Shader` oraz matchery w `on` to literały: silnik i `claude plugin validate` czytają je ze źródła.
 - Hooki nie mają `.catch`: awarię przed `next` silnik pomija, po `next` zostawia wynik. Hook nie woła `next` drugi raz. Własne błędy powtarzalne idą przez `debug`.
 - Żaden przodek treści silnika (`next(e)`) nie ma `width`: silnik odrzuca takie drzewo, a `claude plugin test` tego nie widzi.
+- Zaznaczenie myszą na pełnym ekranie kopiuje każdy znak poza tłem i tym, co stoi w wierszu na lewo od treści odpowiedzi; `noSelect` silnik odrzuca, a `ui.copy` przy myszy nie biegnie. Dlatego `czat` nie ma ramek, tabliczek ani znaków z prawej, a głowa nie wystaje pod tekst (zrzut TUI).
 - W renderze nie wolno zapisać stanu, więc tabliczka na turę i mina bloku żyją w pamięci modułu, po `requestId`. Ramka `quote` dokłada pusty wiersz nad i pod: stąd marginesy `-1`.
 - W transkrypcie nie ma `position: 'absolute'`: silnik trzyma taki element na ekranie, więc przy odpowiedzi wyższej niż ekran tabliczka wchodziła na jej tekst (test, zrzut TUI). Tabliczka idzie ostatnia w kolumnie `column-reverse`, bo pusty wiersz ramki zamalowałby ją, narysowaną wcześniej.
 - Silnik odpina `Client` po 3 zapisach stanu bez tyknięcia i odrzuca drzewo ponad 100 000 znaków; dokument `Svg` ma limit 131 072 (testy).

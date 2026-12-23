@@ -1,4 +1,4 @@
-export type KruxMode = 'persona' | 'animacje' | 'kowal' | 'spacer' | 'tlo' | 'dzwiek'
+export type KruxMode = 'persona' | 'animacje' | 'kowal' | 'spacer' | 'tlo' | 'dzwiek' | 'czat'
 
 export type KruxModes = Record<KruxMode, boolean>
 
