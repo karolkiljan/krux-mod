@@ -56,7 +56,7 @@ test('/krux arguments map to toggles, status, the mine, help and the pane', asyn
 test('help and status name every mode, and a flip changes one of them', async () => {
   for (const mode of MODES) if (mode !== 'persona') expect(HELP).toContain(`/krux ${mode}`)
   expect(HELP).toContain('/krux kopalnia')
-  expect(statusLine(DEFAULT_MODES)).toBe('persona: on · animacje: on · kowal: on · tlo: off · dzwiek: on')
+  expect(statusLine(DEFAULT_MODES)).toBe('persona: on · animacje: on · kowal: on · spacer: off · tlo: off · dzwiek: on')
   const next = applyToggle(DEFAULT_MODES, { mode: 'kowal', on: 'flip' })
   expect(next).toEqual({ ...DEFAULT_MODES, kowal: false })
   expect(applyToggle(next, { mode: 'kowal', on: 'flip' })).toEqual(DEFAULT_MODES)
@@ -65,7 +65,7 @@ test('help and status name every mode, and a flip changes one of them', async ()
 test('the model hears only about the persona, the other modes are drawing', async () => {
   for (const on of [true, false]) {
     expect(modelNote('persona', on)).toMatch(on ? /włączony/u : /wyłączony/u)
-    for (const mode of ['animacje', 'kowal', 'tlo', 'dzwiek'] as const) expect(modelNote(mode, on)).toBe(null)
+    for (const mode of ['animacje', 'kowal', 'spacer', 'tlo', 'dzwiek'] as const) expect(modelNote(mode, on)).toBe(null)
   }
 })
 

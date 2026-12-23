@@ -278,11 +278,11 @@ test('a canvas fault marks only the module that failed, and each place reads its
   assert.deepEqual(Array.from(vm.runInContext('[...faulted]', context)), ['mine.ts', 'forge.ts'])
   assert.deepEqual(logs[0], ['płótno hooks/mine.ts (load): boom', 'debug'])
   // Pas i panel `/krux` rysuje forge.ts, panel Kopalni mine.ts, kopalnię pod terminalem
-  // underlay.ts; każde miejsce sprawdza swój plik.
+  // underlay.ts, spacer spacer.ts; każde miejsce sprawdza swój plik.
   const source = read('hooks/register.ts')
   const uses = [...source.matchAll(/module: '\.\/(\w+\.ts)'/gu)].map(match => match[1]).filter(module => module !== 'kopalnia.ts').sort()
   const guards = [...source.matchAll(/faulted\.has\('(\w+\.ts)'\)/gu)].map(match => match[1]).sort()
-  assert.deepEqual(uses, ['forge.ts', 'forge.ts', 'mine.ts', 'underlay.ts'])
+  assert.deepEqual(uses, ['forge.ts', 'forge.ts', 'mine.ts', 'spacer.ts', 'underlay.ts'])
   assert.deepEqual(guards, uses)
 })
 
