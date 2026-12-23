@@ -508,9 +508,9 @@ function orcaSoon($: EngineInterface): void {
 }
 
 // Czy Krux chodzi po rozmowie zamiast stać w kuźni: tryb `spacer` tam, gdzie silnik daje pływające
-// płótno. W terminalu daje je tylko na pełnym ekranie.
-function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes): boolean {
-  if (!now.spacer || !now.persona || !now.animacje || faulted.has('spacer.ts')) return false
+// płótno. W terminalu daje je tylko na pełnym ekranie. W bezruchu nie ma spaceru: Krux stoi w kuźni.
+function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes, isStill: boolean): boolean {
+  if (!now.spacer || !now.persona || !now.animacje || isStill || faulted.has('spacer.ts')) return false
   return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
 }
 
@@ -713,6 +713,8 @@ export const register: Register = on => {
   on('ui.fault', ($, e, next) => {
     faulted.add(e.module.replace(/^.*\//u, ''))
     $.ui.log(`płótno ${e.module} (${e.phase}): ${e.reason}`, { to: 'debug' })
+    // Silnik odświeża tylko miejsce awarii, a Krux ze spaceru ma wrócić do kuźni w pasie.
+    if (e.module.endsWith('spacer.ts')) $.ui.invalidate('ui.render')
     return next(e)
   })
 
@@ -802,7 +804,8 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const hasClient = 'Client' in table && !faulted.has('forge.ts')
     // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi pusta, a w pasie zostaje sam podpis.
-    const isOut = canStroll(e, now)
+    const isStill = await read($, still)
+    const isOut = canStroll(e, now, isStill)
     const scene = await read($, crew)
     const chronicle = await read($, lore)
     const plan = bandPlan({
@@ -815,7 +818,7 @@ export const register: Register = on => {
       held: scene.bubble,
       cues: scene.cues,
       waiting: (await read($, waiting)) > 0,
-      still: await read($, still),
+      still: isStill,
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,
@@ -871,13 +874,14 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
-    if (!canStroll(e, now) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || (!isWorking && !now.kowal)) return next(e)
+    const isStill = await read($, still)
+    if (!canStroll(e, now, isStill) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || (!isWorking && !now.kowal)) return next(e)
     const cue = (await read($, crew)).cues.findLast(one => one.key === 'krux' && one.kind !== 'handoff')
     const props: SpacerProps = {
       working: isWorking,
       mood: (await read($, moods)).faces.Krux,
       cue: cue === undefined ? null : ({ id: cue.until, happy: cue.kind === 'test-pass' || cue.kind === 'build-pass' || cue.kind === 'commit' } satisfies StrollCue),
-      still: await read($, still),
+      still: isStill,
       fine: e.surface === DESK_SURFACE,
     }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
@@ -890,11 +894,12 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !canStroll(e, now) ? FOOT_WITH_BAND : FOOT_BARE
+    const isStill = await read($, still)
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !canStroll(e, now, isStill) ? FOOT_WITH_BAND : FOOT_BARE
     const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     if (height < 1) return next(e)
-    const props = { ...(await mineValues($)), columns: e.props.columns, rows: e.props.rows, foot, light: await read($, light), still: (await read($, still)) || !now.animacje }
+    const props = { ...(await mineValues($)), columns: e.props.columns, rows: e.props.rows, foot, light: await read($, light), still: isStill || !now.animacje }
     return table.Client({ key: 'underlay', module: './underlay.ts', props, width, height })
   })
 

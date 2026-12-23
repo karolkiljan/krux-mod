@@ -34,8 +34,16 @@ test('ledges are the places where feet hold and the body covers no text', () => 
   expect(worldOf([line(0.4, 5.2, 19.8)], 40, 8).ledges[0]).toEqual({ y: 10, from: 0, to: 18 })
 })
 
-test('a lone row across the whole canvas is a gap, not a floor in mid-air', () => {
-  expect(worldOf([line(0, 6, 40)], 40, 8).ledges).toEqual([{ y: 16, from: 0, to: 34 }])
+test('the blank foot of a reply frame is no floor, a one-line message with a background is', () => {
+  // Pusty wiersz ramki styka się z paskiem jej prawej krawędzi.
+  const edge: Beneath = { x: 39, y: 0, columns: 1, rows: 6, kind: 'conversation' }
+  expect(worldOf([edge, line(0, 6, 40)], 40, 8).ledges).toEqual([{ y: 16, from: 0, to: 33 }])
+  // Bez paska to wiadomość z tłem albo pełna linijka akapitu: Krux nie staje na jej tekście.
+  expect(worldOf([line(0, 5, 40)], 40, 8).ledges).toEqual([{ y: 10, from: 0, to: 34 }])
+  const paragraph = [line(0, 5, 40), line(0, 6, 34)]
+  live(firstWalker(0), paragraph, REST, 0, 2000, me => {
+    if (me.act.kind !== 'hide') expect(covers(me, paragraph)).toBe(false)
+  })
   // Dwa takie wiersze obok siebie to już malowane pole, na przykład wiadomość z tłem.
   expect(worldOf([line(0, 5, 40), line(0, 6, 40)], 40, 8).ledges[0]).toEqual({ y: 10, from: 0, to: 34 })
 })

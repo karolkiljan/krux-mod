@@ -81,12 +81,12 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `AssistantMessage` | terminal, persona `on` | kreska z lewej (zielona po zielonych i commicie, czerwona po smrodzie), na pierwszym bloku tury tabliczka `⚒ Krux` |
 | `UserMessage` | terminal, persona `on`, `fromPerson` | tabliczka `Morra` |
 | `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`); bez płótna jedna linia tekstu |
-| `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, Desktop albo terminal na pełnym ekranie; w spoczynku także `kowal` `on` | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy); pas zostaje wtedy samym podpisem, bo dwóch Kruxów naraz nie ma |
+| `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, bez `prefersReducedMotion`, Desktop albo terminal na pełnym ekranie; w spoczynku także `kowal` `on` | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy); pas zostaje wtedy samym podpisem, bo dwóch Kruxów naraz nie ma |
 | `Backdrop` | Desktop, tryb `tlo`, własna scena | `Svg` pod shaderem, iskry po kliknięciu; w bezruchu i przy `animacje off` sam `Svg` |
 | `Underlay` | terminal na pełnym ekranie, tryb `tlo` | `Client` pod oknem, bez dołu ekranu (`FOOT_WITH_BAND`, `FOOT_BARE`); w bezruchu i przy `animacje off` stoi |
 | `Pane` `kopalnia` | `/krux kopalnia` | żywy przekrój kopalni; za mały panel dostaje jedną linię, Desktop to samo płótno jako `Svg` |
 | `Pane` `krux` | `/krux` | kuźnia, przyciski trybów pod cyframi, spis hordy; w niskim panelu horda staje w dwóch kolumnach, a rysunek maleje i znika pierwszy |
-| `ui.fault` | płótno padło | nazwa modułu do `faulted`: miejsca tego modułu rysują sam tekst, linia do debug logu |
+| `ui.fault` | płótno padło | nazwa modułu do `faulted`: miejsca tego modułu rysują sam tekst, linia do debug logu; po awarii spaceru Krux wraca do kuźni |
 
 ## Niezmienniki
 

@@ -1213,6 +1213,17 @@ test('on Desktop the strolling orc is drawn in fractions of a cell, as plain col
   expect(await ui.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
 })
 
+test('with reduced motion there is no stroll: Krux stays in the forge', async ($, on) => {
+  engine(on, new Map(), { settings: { prefersReducedMotion: true } })
+  await start($)
+  await command($, 'spacer on')
+  const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  expect(await talk.find({ key: 'spacer' })).toBeUndefined()
+  await talk.unmount()
+  const band = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface: 'terminal' })
+  expect(await band.find({ key: 'forge' })).toBeDefined()
+})
+
 test('reduced motion keeps the smith still', async ($, on) => {
   engine(on, new Map(), { settings: { prefersReducedMotion: true } })
   await start($)

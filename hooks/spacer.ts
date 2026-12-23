@@ -67,11 +67,15 @@ export type Walker = Spot & {
 
 export type Input = Pick<SpacerProps, 'working' | 'cue'>
 
-// Samotny wiersz przez całe płótno to nie tekst, tylko pusty odstęp, który silnik czasem zgłasza jako
-// pomalowany (pod odpowiedzią): linijka kończy się przed krawędzią. Krux stałby na nim w powietrzu.
+// Pusty górny albo dolny wiersz ramki odpowiedzi silnik zgłasza jako pomalowany przez całe płótno, a
+// Krux stałby na nim w powietrzu. Poznać go po pasku prawej krawędzi ramki, z którym styka się z jednej
+// strony: jednowierszowa wiadomość z tłem wygląda tak samo, ale paska nie ma.
 function isGap(shape: Beneath, beneath: readonly Beneath[], columns: number): boolean {
   const spans = (one: Beneath) => one.x <= 0 && one.x + one.columns >= columns
-  return shape.kind === 'conversation' && shape.rows === 1 && spans(shape) && !beneath.some(one => one !== shape && spans(one) && one.y < shape.y + 2 && one.y + one.rows > shape.y - 1)
+  if (shape.kind !== 'conversation' || shape.rows !== 1 || !spans(shape)) return false
+  if (beneath.some(one => one !== shape && spans(one) && one.y < shape.y + 2 && one.y + one.rows > shape.y - 1)) return false
+  const edge = beneath.filter(one => one.columns <= 1 && one.x + one.columns >= columns)
+  return edge.some(one => one.y + one.rows === shape.y) !== edge.some(one => one.y === shape.y + 1)
 }
 
 export function worldOf(beneath: readonly Beneath[], columns: number, rows: number): World {
