@@ -29,6 +29,9 @@ export type KruxActivity = {
   target: string
   scene: KruxScene
   startedAt?: number
+  // Dumanie i pisanie między narzędziami: stanowisko ostatniego narzędzia, przy którym ork zostaje,
+  // zamiast chodzić po sprzęt do dumania. Znika, gdy faza trwa dłużej.
+  station?: KruxScene
 }
 
 // Kumple z hordy; ork bez imienia w opisie zadania to `null` w `KruxHordeMember.mate`.

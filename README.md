@@ -4,7 +4,7 @@ Ork kowal w Claude Code. Krux mówi po polsku łamaną gramatyką, a nad prompte
 
 Mod jest klimatem, nie narzędziem do pilnowania modelu. Do rozmowy dokłada jedną rzecz: personę w prompcie systemowym (ok. 4 tys. znaków), która mówi wprost, że głos to barwa odpowiedzi, a nie jej treść. Twoje prośby idą do modelu bez dopisków, a kod, commity i dokumentacja zostają neutralne.
 
-Działa w Claude Code (CLI i zakładka Code w aplikacji Desktop), które ma [mody](https://code.claude.com/docs/en/plugins/mods/overview), czyli od wersji 2.1.287. Ta wersja sprawdzona na 2.1.354. API modów jest we wczesnym dostępie i może się zmienić.
+Działa w Claude Code (CLI i zakładka Code w aplikacji Desktop), które ma [mody](https://code.claude.com/docs/en/plugins/mods/overview), czyli od wersji 2.1.287. Ta wersja sprawdzona na 2.1.357. API modów jest we wczesnym dostępie i może się zmienić.
 
 ## Instalacja
 
@@ -55,10 +55,10 @@ Bez `on`/`off` komenda odwraca tryb. `/krux` działa także w trakcie tury i nie
 - **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa, a na koniec rzuca mu zwój. W wolnej chwili kumple wpadają na kufel, grają w kości albo kłócą się o robotę.
 - **Reakcje.** Zielone testy, czerwone testy, commit czy padłe budowanie zmieniają miny i ruch orków. Dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi; po robocie nikt nic nie komentuje.
 - **Rozmowa.** W terminalu tabliczki `⚒ Krux` i `Morra` (Morra to Ty) oraz kreska przy odpowiedzi, zielona po zielonych testach i czerwona po padłych. Spinner i linia na końcu tury mówią po orkowemu („Klepano for 5s”), nową sesję wita Krux zamiast maskotki, a puste pole podpowiada przykład.
-- **Kopalnia.** Na Desktopie pełny rysunek za rozmową, z dźwiękiem kuźni i iskrami po kliknięciu w tło. W terminalu przygaszone stemple, lampa i okruchy skały, tylko tam, gdzie ekran jest pusty (motyw `auto` liczy się jako ciemny), a cały przekrój w panelu `/krux kopalnia`. Wszędzie ogień rośnie przy robocie, czerwone testy sypią pyłem, a złota ruda znaczy, że Krux dumny.
+- **Kopalnia.** Na Desktopie pełny rysunek za rozmową, z dźwiękiem kuźni i iskrami po kliknięciu w tło. W terminalu przygaszone stemple, lampa i okruchy skały, tylko tam, gdzie ekran jest pusty (motyw `auto` liczy się jako ciemny), a cały żywy przekrój w panelu `/krux kopalnia`, na Desktopie też. Wszędzie ogień rośnie przy robocie, czerwone testy sypią pyłem, a złota ruda znaczy, że Krux dumny.
 - **Koniec długiej tury.** Po turze od 5 minut terminal w tle dostaje powiadomienie systemowe, inaczej wystarcza toast. Desktop ma własne banery.
 
-Wszystko to rysunek i dźwięk po stronie interfejsu: nie budzi modelu i nie zużywa tokenów. Ustawienie `prefersReducedMotion: true` w Claude Code zatrzymuje ruch. Desktop i terminal rysują każdy po swojemu; gdzie indziej działa sama persona i komendy.
+Wszystko to rysunek i dźwięk po stronie interfejsu: nie budzi modelu i nie zużywa tokenów. Ustawienie `prefersReducedMotion: true` w Claude Code albo ograniczony ruch w systemie zatrzymuje ruch. Desktop i terminal rysują każdy po swojemu; gdzie indziej działa sama persona i komendy.
 
 ## Kumple
 

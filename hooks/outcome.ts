@@ -21,10 +21,10 @@ export function isBackgroundToolCall(tool: string, input: Record<string, unknown
 const FAILURE_LINE = /^\s*(?:\(fail\)|✗|✕|✖|×|--- FAIL:|FAIL(?:ED)?(?!\p{L}):?|ERROR:(?=\s+\S+\s+\()|ERROR(?=\s+\S+::|\s+\S+\.py(?:\s+-\s|\s*$))|error:(?=\s+could not compile\b)|not ok \d+(?: -)?)\s*(.*)$/u
 
 // Nazwa przed wynikiem: cargo (`test tests::bad ... FAILED`), deno (`fails ... FAILED (3ms)`).
-const FAILED_AFTER = [/^test (\S+) \.\.\. FAILED$/u, /^\s*(.+?) \.\.\. FAILED \(\d+(?:\.\d+)?m?s\)$/u]
+const FAILED_AFTER = [/^test (\S+) \.\.\. FAILED$/u, /^\s*(\S.*?) \.\.\. FAILED \(\d+(?:\.\d+)?m?s\)$/u]
 
 // Czas na końcu nazwy: `[3ms]`, `(5 ms)`, `(0.00s)`, `4ms`.
-const TIMING = /\s*(?:\[\d+(?:\.\d+)?\s*m?s\]|\(\d+(?:\.\d+)?\s*m?s\)|\d+(?:\.\d+)?m?s)$/u
+const TIMING = /(?:\[\d+(?:\.\d+)?\s*m?s\]|\(\d+(?:\.\d+)?\s*m?s\)|(?<![\d.])\d+(?:\.\d+)?m?s)$/u
 
 // Test `todo` albo `skip` nie pada: dyrektywa TAP (`not ok 2 - x # TODO`) i reporter
 // `node --test`, który po czasie pisze samą wiadomość dyrektywy (`✖ x (0.5ms) # not yet`).
@@ -37,7 +37,7 @@ const DIRECTIVE = /(?:^|\s)#\s*(?:todo|skip)\b|\(\d+(?:\.\d+)?ms\) # /iu
 function isFailureLine(line: string): boolean {
   const raw = FAILURE_LINE.exec(line)?.[1] ?? FAILED_AFTER.map(pattern => pattern.exec(line)?.[1]).find(name => name !== undefined)
   if (raw === undefined || DIRECTIVE.test(raw)) return false
-  const name = raw.split('\t')[0]!.replace(TIMING, '').replace(/^\[\s*\d+(?:\.\d+)?s\]\s*/u, '').trim()
+  const name = raw.split('\t')[0]!.trimEnd().replace(TIMING, '').replace(/^\[\s*\d+(?:\.\d+)?s\]\s*/u, '').trim()
   return !(name === '' || name.startsWith('(') || name.startsWith('|') || name.endsWith(':') || /^\d+ problems? \(0 errors?,/u.test(name))
 }
 
@@ -82,10 +82,25 @@ const FAILED_SUMMARY = [
 // stoją przed liczbami i znacznikami, więc parser czyta tekst bez nich.
 const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]/gu
 
-// Padłe testy w wyjściu wygrywają z kodem 0: `npm test | tail` kończy się kodem `tail`. Przy kilku
-// podsumowaniach (monorepo) wystarcza jedno czerwone.
-export function testsPass(output: string, isError: boolean): boolean {
-  if (isError) return false
+// Podsumowanie, w którym coś przeszło: te same runnery co wyżej, od zielonej strony. Go, rspec,
+// ExUnit, Gradle, Maven i XCTest piszą je własnym zdaniem.
+const PASSED_COUNT = /(?<![\p{L}\d])[1-9]\d* pass(?:ed|ing|es)?(?!\p{L})/u
+const PASSED_SUMMARY = [/^(?:#|ℹ) pass [1-9]/u, /test result: ok\. [1-9]/u, /^OK(?: \(|$)/u, /^\s*Passed!\s+-\s+Failed:\s+0/u, /^ok\s+\S+\s+(?:\(cached\)|\d+(?:\.\d+)?s)/u, /^\s*(?:\d+ doctests?, )?[1-9]\d* (?:examples?|tests?), 0 failures/u, /^BUILD SUCCESSFUL/u, /Tests run: [1-9]\d*, Failures: 0, Errors: 0/u, /\bExecuted [1-9]\d* tests?, with 0 failures/u]
+
+// Komenda ruszyła i skończyła sama: silnik zaczyna wtedy błąd od jej kodu wyjścia. Odmowa zgody
+// i blokada niczego nie uruchomiły, a kod 130, 137 albo 143 to sygnał: ktoś ją zabił w połowie.
+// Taki błąd nic nie mówi o robocie, więc nikt nie ma się na co krzywić.
+export function hasRun(output: string, isError: boolean): boolean {
+  return !isError || /^\s*Exit code (?!(?:130|137|143)(?!\d))\d+/u.test(output)
+}
+
+// Wynik przebiegu testów. Padłe testy w wyjściu wygrywają z kodem 0: `npm test | tail` kończy się
+// kodem `tail`. Przy kilku podsumowaniach (monorepo) wystarcza jedno czerwone. Zielone podsumowanie
+// przy niezerowym kodzie znaczy, że padło coś innego w łańcuchu (`npm test; grep -c x plik`): `null`,
+// czyli ani czerwone testy, ani powód do dumy.
+export function testRun(output: string, isError: boolean): 'pass' | 'fail' | null {
   const lines = output.replace(ANSI, '').split(/\r?\n/u).map(line => line.replace(STREAM_PREFIX, ''))
-  return !lines.some(line => isFailureLine(line) || FAILED_SUMMARY.some(pattern => pattern.test(line)) || (FAILED_COUNT.test(line) && isSummary(line)))
+  if (lines.some(line => isFailureLine(line) || FAILED_SUMMARY.some(pattern => pattern.test(line)) || (FAILED_COUNT.test(line) && isSummary(line)))) return 'fail'
+  if (!isError) return 'pass'
+  return lines.some(line => PASSED_SUMMARY.some(pattern => pattern.test(line)) || (PASSED_COUNT.test(line) && isSummary(line))) ? null : 'fail'
 }

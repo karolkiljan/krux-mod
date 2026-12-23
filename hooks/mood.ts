@@ -93,34 +93,24 @@ function flavor(text: string, mood: KruxMood): string {
   return text
 }
 
-// Myśl bez celu: dumanie i pisanie mają swoje, reszta robi swoje.
-const BARE_THOUGHTS: Partial<Record<KruxActivity['scene'], readonly string[]>> = {
+// Myśl Kruxa o tym, co robi. Bez celu: nazwę pliku albo komendę mówi podpis obok, a długi dymek
+// zasłaniał pokój.
+const THOUGHTS: Record<KruxActivity['scene'], readonly string[]> = {
+  torch: ['Trop świeży?', 'Coś tu być…', 'Gdzie to siedzieć?'],
+  pick: ['Skała twarda…', 'Kilof iść.', 'Jeszcze trochę…'],
+  test: ['Stal trzymać?', 'Kanarek śpiewać?', 'Teraz próba…'],
+  seal: ['Wosk kapać…', 'Pieczęć równo.', 'Wózek do góry!'],
+  build: ['Do pieca!', 'Piec grzać…', 'Żar dobry.'],
+  tear: ['Gruz wynocha!', 'Uwaga, lecieć!', 'Stare precz.'],
+  horn: ['Horda, do mnie!', 'Róg grać!', 'Kumple biec…'],
+  hammer: ['Zaraz stal.', 'Jeszcze raz…', 'Równo klepać.'],
+  read: ['Runy drobne…', 'Hmm, ciekawe…', 'Co tu stać…'],
+  plan: ['Tu krzyżyk.', 'Szlak tędy…', 'Mapa rosnąć.'],
+  scout: ['Coś szeleścić…', 'Cicho teraz…', 'Kto tam?'],
+  raven: ['Kruk lecieć…', 'Kruk wracać?', 'Goniec w drodze.'],
+  ask: ['Morra wiedzieć.', 'Hmm…?', 'Czekać na słowo…'],
   think: ['Hmm…', 'Ważyć to…', 'Myśl mielić…'],
   write: ['Ciąć zbędne…', 'Runa po runie.', 'Krótko. Konkret.'],
-}
-
-function workThought(doing: KruxActivity | null, mood: KruxMood, seed: number): string | null {
-  if (doing === null) return null
-  const t = doing.target
-  const scene = doing.scene
-  // Dumanie i pisanie nie mają celu (`describePhase`), więc mówią zawsze swoje.
-  if (!t || scene === 'think' || scene === 'write') return flavor(pick(BARE_THOUGHTS[scene] ?? ['Hmm…', 'Dalej, dalej.', 'Robota iść.'], seed), mood)
-  const pool: Record<Exclude<KruxActivity['scene'], 'think' | 'write'>, readonly string[]> = {
-    torch: [`Gdzie ten ${t}?`, `Świecić za ${t}…`, `Trop… ${t}?`],
-    pick: [`Kuć w skale: ${t}`, `Kilof iść: ${t}`, `Skała twarda… ${t}`],
-    test: [`Próba: ${t}`, `Stal trzymać? ${t}`, `Kanarek śpiewać? ${t}`],
-    seal: [`Pieczęć na ${t}`, `Wosk kapać: ${t}`, `Wózek do góry: ${t}`],
-    build: [`Do pieca: ${t}`, `Hartować ${t}`, `Piec grzać: ${t}`],
-    tear: [`Lont pod ${t}`, `Gruz wynocha: ${t}`, `Rozbierać ${t}`],
-    horn: [`Horda, do mnie! ${t}`, `Róg grać: ${t}`, `Kumple biec: ${t}`],
-    hammer: [`Hmm, ${t}…`, `Klepać ${t}`, `${t} — zaraz stal`],
-    read: [`Czytać ${t}…`, `Runy w ${t}`, `Hmm, ${t} gadać…`],
-    plan: [`Szlak przez ${t}`, `Mapa: ${t}`, `Tu krzyżyk — ${t}`],
-    scout: [`Gdzie ${t}?`, `Coś szeleścić… ${t}`, `Wypatrywać ${t}`],
-    raven: [`Kruk lecieć: ${t}`, `Goniec po ${t}`, `Kruk wracać? ${t}`],
-    ask: [`Morra wiedzieć: ${t}?`, `Hmm… ${t}?`, `Pytać o ${t}`],
-  }
-  return flavor(pick(pool[scene], seed), mood)
 }
 
 export type BubbleInput = {
@@ -136,6 +126,6 @@ export type BubbleInput = {
 export function bubbleFor(input: BubbleInput): KruxBubble | null {
   // Stan sesji sprzed 0.28.0 mógł tu trzymać wtręt po zdarzeniu: już go nikt nie rysuje.
   if (input.held?.kind === 'step') return input.held
-  const text = input.working ? workThought(input.activity, input.moods.faces.Krux, input.seed) : null
+  const text = input.working && input.activity !== null ? flavor(pick(THOUGHTS[input.activity.scene], input.seed), input.moods.faces.Krux) : null
   return text === null ? null : { kind: 'thought', key: 'krux', speaker: 'Krux', text }
 }

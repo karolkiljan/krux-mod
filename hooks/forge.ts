@@ -3,7 +3,7 @@ import type { ClientModule } from 'claude-code'
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
 import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, walkerRows, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
-import { draw } from './stage'
+import { calmed, draw } from './stage'
 import type { Frame } from './stage'
 import { MATES, ROSTER } from './roster'
 import { graphemes } from './terminal-text'
@@ -483,7 +483,8 @@ function errandOf(actor: Actor, scene: StageScene, key: string, frame: number, s
   return { at: frame, from: actor.home, spot, back, ...errandLegs(actor.home, spot, back, walkSpeed(stage)), ...(took === undefined ? {} : { took, of: actor.track.scene }), ...(stays ? { episode, ...(kit === undefined ? {} : { brings: kit }) } : {}) }
 }
 
-const Forge: ClientModule<ForgeProps, ForgeState> = (props, surface) => {
+const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
+  const props = calmed(given, surface)
   const first = surface.state === undefined
   const state = surface.state ?? { frame: 0, actors: {}, idle: props.still || props.rest }
   const frame = state.frame

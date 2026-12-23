@@ -1393,7 +1393,9 @@ export function bubbleAt(text: string, x: number, width: number, head = x): stri
   const inner = body.columns + 2
   const box = inner + 2
   const center = x + 2
-  const left = Math.max(0, Math.min(width - box, center - Math.floor(box / 2)))
+  // Krótka ramka idzie za głową, gdy ta wystaje poza nią (fotel, szezlong): ogonek pokazuje orka, nie mebel.
+  const middle = Math.min(head + 1, Math.max(head + 2 - inner, center - Math.floor(box / 2)))
+  const left = Math.max(0, Math.min(width - box, middle))
   const tail = Math.max(1, Math.min(inner, head + 2 - left))
   const place = (line: string) => `${' '.repeat(left)}${line}${' '.repeat(Math.max(0, width - left - box))}`
   return [

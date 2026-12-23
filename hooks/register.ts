@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { AgentStatus, EngineInterface, Register, Timer } from 'claude-code'
 
-import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood } from '../types'
+import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
@@ -10,7 +10,7 @@ import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
 import { EMPTY_LORE, recordTool } from './lore'
-import { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
+import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
 import { MORRA_COLOR } from './palette'
 import { MATES, ROSTER } from './roster'
@@ -48,8 +48,17 @@ import type { Toggle } from './voice'
 const PANE = 'krux'
 const MINE_PANE = 'kopalnia'
 const MINE_COLUMNS = 56
+// Kopalnia na Desktopie: tyle komórek mieści panel bez zmniejszania pikseli.
+const MINE_DESK = { columns: 80, rows: 30 }
+// Panel `/krux` w wierszach: rysunek w skali 1 albo 2 (po 3 wiersze) i reszta z przerwami (nagłówek
+// trybów, nagłówek hordy, linia pomocy). O `PANE_ROWS` panel prosi silnik; bez tego pod rozmową
+// dostaje jedną trzecią wysokości, czyli sam rysunek.
+const PANE_ROWS = 21
+const PANE_FIXED = 5
 // Komórka przycisku trybu w panelu `/krux`: najdłuższy „2: animacje: off” i oddech.
 const MODE_CELL = 18
+// Komórka kumpla w dwóch kolumnach hordy: imię i najdłuższy fach.
+const HORDE_CELL = 34
 // Tabliczki, kreska bloków, pas i płótno kuźni liczą siatkę znaków terminala:
 // pusty wiersz nad wiadomością, piksele z półbloków. Desktop rysuje je krzywo
 // (tabliczka na tekście, piksele z przerwami), więc stoją tylko w terminalu.
@@ -68,8 +77,13 @@ const FOOT_WITH_BAND = 14
 const FOOT_BARE = 7
 // Węższe okno zostawia logo silnikowi.
 const WELCOME_COLUMNS = 40
-// Co tyle sprawdzamy, czy wysłani kumple jeszcze biegną.
+// Co tyle sprawdzamy, czy wysłani kumple jeszcze żyją. Czekający na własnego agenta albo robotę
+// w tle żyje i zaraz wróci do pracy, więc zostaje.
 const CREW_CHECK_MS = 2000
+const ALIVE: ReadonlySet<AgentStatus> = new Set(['pending', 'running', 'waiting'])
+// Tyle Krux duma albo pisze przy stanowisku ostatniego narzędzia. Dłuższa faza ma własny sprzęt;
+// krótsza kazałaby mu przez całą turę chodzić od ściany do ściany.
+const PHASE_SETTLE_MS = 8000
 
 const modes = atom({ plugin: 'krux-mod', key: 'modes' } as const, DEFAULT_MODES)
 const still = atom({ plugin: 'krux-mod', key: 'still' } as const, false)
@@ -96,6 +110,12 @@ const faulted = new Set<string>()
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
 const messageMoods = new Map<string, KruxMood>()
+
+// Trwające wywołania Kruxa i kumpli (po `agentId`): przy równoległych scena wraca do tego, które
+// jeszcze trwa, zamiast zostać przy skończonym.
+const underway = new Map<string | undefined, KruxActivity[]>()
+// W tej turze coś się stało: miny z niej przeżyją początek następnej, starsze gasną.
+let isEventful = false
 
 // Najstarsze wpisy wypadają pierwsze (kolejność wstawiania Map i Set). Limity z dużym zapasem,
 // żeby przerysowana dawna wiadomość nic nie zgubiła, a długa sesja nie rosła bez końca.
@@ -157,16 +177,17 @@ async function setMode($: EngineInterface, toggle: Toggle): Promise<{ next: Krux
 // i wygrywa ostatni ustawiony, więc stawiamy go tylko przy włączonym trybie, a zdejmujemy tylko na
 // prośbę Morry (`/krux tlo off`). Powierzchnia bez tła (terminal) odmawia: to nie błąd, tryb
 // zostaje na następny Desktop. Silnik, który nie zna `sound`, odrzuca cały motyw: wtedy samo tło.
+// Kopalnia jest ciemna, więc aplikacja pisze na niej jasnym tekstem także w trybie jasnym.
 async function syncBackdrop($: EngineInterface, now: KruxModes): Promise<void> {
-  const backdrop = { scene: BACKDROP_SCENE, glass: BACKDROP_GLASS }
+  const look = { backdrop: { scene: BACKDROP_SCENE, glass: BACKDROP_GLASS }, overrideColorScheme: 'dark' as const }
   try {
     if (!now.tlo) {
       await $.theme.clear()
       return
     }
-    const silent = () => $.theme.set({ backdrop })
+    const silent = () => $.theme.set(look)
     const result = now.dzwiek
-      ? await $.theme.set({ backdrop, sound: FORGE_SOUND }).catch(error => {
+      ? await $.theme.set({ ...look, sound: FORGE_SOUND }).catch(error => {
         debug($, 'dźwięk', error)
         return silent()
       })
@@ -181,6 +202,7 @@ async function syncBackdrop($: EngineInterface, now: KruxModes): Promise<void> {
 async function loadSession($: EngineInterface): Promise<void> {
   messageMoods.clear()
   known.clear()
+  underway.clear()
   resetPlates()
   const loaded = await savedModes($)
   await update($, modes, () => loaded)
@@ -218,22 +240,60 @@ async function crewStep($: EngineInterface, event: CrewEvent): Promise<void> {
   await update($, crew, current => crewAfter(current, event, now))
 }
 
-// Faza strumienia na scenie: Krux w pasie albo kumpel na płótnie, od chwili, gdy się zaczęła.
-async function noteStep($: EngineInterface, agentId: string | undefined, description: KruxActivity | null): Promise<void> {
-  if (description === null) return
+// Czynność na scenie: Krux w pasie albo kumpel na płótnie, od chwili, gdy się zaczęła.
+async function noteStep($: EngineInterface, agentId: string | undefined, description: KruxActivity | null): Promise<KruxActivity | null> {
+  if (description === null) return null
   const doing = { ...description, startedAt: await $.clock.now() }
-  if (agentId === undefined) await update($, activity, () => doing)
-  else await crewStep($, { kind: 'mate-tool', agentId, doing })
+  await showStep($, agentId, doing)
+  return doing
+}
+
+async function showStep($: EngineInterface, agentId: string | undefined, doing: KruxActivity): Promise<void> {
+  if (agentId !== undefined) return crewStep($, { kind: 'mate-tool', agentId, doing })
+  let isStaying = false
+  await update($, activity, before => {
+    const station = stationAfter(before, doing.scene)
+    isStaying = station !== undefined
+    return isStaying ? { ...doing, station } : doing
+  })
+  if (isStaying) $.clock.after(PHASE_SETTLE_MS, () => settle($, doing.startedAt))
+}
+
+// Stanowisko, przy którym Krux zostaje na czas dumania i pisania. Rogu i pytania nie przeciąga.
+function stationAfter(before: KruxActivity | null, scene: KruxScene): KruxScene | undefined {
+  if (before === null || (scene !== 'think' && scene !== 'write')) return undefined
+  const last = before.station ?? before.scene
+  return last === 'think' || last === 'write' || last === 'horn' || last === 'ask' ? undefined : last
+}
+
+// Ta sama faza trwa dalej: Krux odnosi sprzęt i bierze się do dumania albo pisania.
+async function settle($: EngineInterface, startedAt: number | undefined): Promise<void> {
+  const now = await read($, activity)
+  if (now?.station === undefined || now.startedAt !== startedAt) return
+  const { station: _left, ...rest } = now
+  await update($, activity, current => (current?.startedAt === startedAt ? rest : current))
 }
 
 // Subagent wchodzi na scenę: po `agent.spawn` albo znowu, gdy `SendMessage` go wznowi. Agent
 // w tle kończy się poza turą, a zabity nie daje `turn.complete`, więc póki ktoś stoi na scenie,
-// co chwilę schodzą ci, których silnik nie widzi już w `running`.
+// co chwilę schodzą ci, których silnik nie widzi już przy życiu (`ALIVE`).
 async function enter($: EngineInterface, agentId: string, mate: KruxMate | null): Promise<void> {
   known.set(agentId, mate)
   trimOldest(known, KNOWN_LIMIT)
   await crewStep($, { kind: 'spawn', member: { agentId, mate, scene: 'hammer', target: '' } })
   watchCrew($)
+}
+
+// Koniec jednego z równoległych wywołań: gdy to ono było na scenie, wraca to, które jeszcze trwa.
+// Strumień mógł już zapowiedzieć następne narzędzie: wtedy scena zostaje przy nim.
+async function stepDone($: EngineInterface, agentId: string | undefined, others: KruxActivity[], doing: KruxActivity): Promise<void> {
+  const onStage = agentId === undefined ? await read($, activity) : (await read($, crew)).members.find(one => one.agentId === agentId)
+  const wasShown = others.at(-1) === doing && onStage?.startedAt === doing.startedAt
+  others.splice(others.indexOf(doing), 1)
+  const still = others.at(-1)
+  if (still === undefined) {
+    if (underway.get(agentId) === others) underway.delete(agentId)
+  } else if (wasShown && underway.get(agentId) === others) await showStep($, agentId, still)
 }
 
 let watching = false
@@ -245,31 +305,33 @@ function watchCrew($: EngineInterface): void {
     // Bez listy zegar staje, a scena zostaje: ruszy go następny kumpel.
     const agents = await $.agent.list().catch(() => null)
     if (agents === null) return
-    await crewStep($, { kind: 'running', ids: new Set(agents.filter(agent => agent.status === 'running').map(agent => agent.id)) })
+    await crewStep($, { kind: 'running', ids: new Set(agents.filter(agent => ALIVE.has(agent.status)).map(agent => agent.id)) })
     if ((await read($, crew)).members.length > 0) watchCrew($)
   })
 }
 
 // Wynik narzędzia na scenie: zdarzenie zmienia miny i daje orkowi znak do ruchu. Kronika liczy
 // tylko robotę Kruxa; wynik kumpla rusza jego minę i jego samego.
-async function afterTool($: EngineInterface, agentId: string | undefined, tool: string, input: Record<string, unknown>, isError: boolean, text: string, result: unknown): Promise<void> {
+async function afterTool($: EngineInterface, agentId: string | undefined, tool: string, input: Record<string, unknown>, isError: boolean, text: string, result: unknown, isReadOnly: boolean): Promise<void> {
   let event: KruxEvent | null = null
   if (agentId === undefined) {
     // Kronika liczona w środku `update`: równoległe narzędzia nie gubią sobie zapisów.
     let after = EMPTY_LORE
     await update($, lore, before => {
-      const seen = recordTool(before, tool, input, isError, text, result)
+      const seen = recordTool(before, tool, input, isError, text, result, isReadOnly)
       event = seen.event
       after = seen.lore
       return after
     })
     await update($, moods, now => (event === null ? moodsTick(now) : moodsAfter(event, after)))
+    if (event !== null) isEventful = true
     await crewStep($, { kind: 'own-tool', event })
   } else {
-    event = recordTool(EMPTY_LORE, tool, input, isError, text, result).event
+    event = recordTool(EMPTY_LORE, tool, input, isError, text, result, isReadOnly).event
     const mate = (await read($, crew)).members.find(one => one.agentId === agentId)?.mate
     if (event !== null && mate !== undefined) {
       const kind = event
+      isEventful = true
       if (mate !== null) await update($, moods, now => mateMoodAfter(now, mate, kind))
       await crewStep($, { kind: 'mate-event', agentId, event })
     }
@@ -323,11 +385,17 @@ const RULE_COLOR: Record<KruxMood, string> = { calm: KRUX_COLOR, proud: OK_COLOR
 // rysuje `Client` tylko divami i spanami. Zegar tyka, póki płótno się rusza i ktoś je rysuje;
 // zapis `deskFrame` przerysowuje tylko miejsca, które go czytają.
 type Desk = { surface: Headless; timer: Timer | null; drawnAt: number }
-type DeskState = { frame: number; idle: boolean; reduced?: boolean; snoozing?: boolean; wakes?: boolean }
+type DeskState = { frame: number; idle?: boolean; reduced?: boolean; still?: boolean; snoozing?: boolean; wakes?: boolean }
 const desks = new Map<string, Desk>()
+
+// Płótno w bezruchu: kuźnia zapisuje go jako `reduced`, kopalnia jako `still`.
+function isHeld(state: DeskState): boolean {
+  return state.reduced === true || state.still === true
+}
+
 const DESKS_LIMIT = 4
 
-async function deskArt($: EngineInterface, site: string, props: ForgeProps, alt: string): Promise<{ source: string; alt: string }> {
+async function deskArt<P>($: EngineInterface, site: string, module: (props: P, surface: never) => unknown, props: P, alt: string): Promise<{ source: string; alt: string }> {
   await read($, deskFrame)
   const desk = desks.get(site) ?? { surface: headless(), timer: null, drawnAt: 0 }
   desks.set(site, desk)
@@ -336,17 +404,17 @@ async function deskArt($: EngineInterface, site: string, props: ForgeProps, alt:
     gone.timer?.cancel()
     desks.delete(old)
   }
-  const tree = drawHeadless(Forge, props, desk.surface)
+  const tree = drawHeadless(module, props, desk.surface)
   const state = desk.surface.state as DeskState
   desk.drawnAt = state.frame
   // Pokój w spoczynku stoi od pierwszej klatki, ale i on potrzebuje zegara: ten liczy ciszę do gościa.
-  if ((!state.idle || state.wakes === true) && state.reduced !== true && desk.timer === null) {
+  if ((!state.idle || state.wakes === true) && !isHeld(state) && desk.timer === null) {
     desk.timer = $.clock.every(FRAME_MS, () => {
       const now = desk.surface.state as DeskState
       // Płótno w bezruchu (`still`) nie liczy klatek, więc nie zestarzeje się ani nie zaśnie.
       // W spoczynku pokoju (`wakes`) zegar tyka dalej także po drzemce: liczy ciszę do następnego
       // gościa albo obchodu, a zapis klatki idzie dopiero, gdy płótno się obudzi.
-      if (now.frame - desk.drawnAt > DESK_STALE || now.reduced === true || (now.idle && now.snoozing === true && now.wakes !== true)) {
+      if (now.frame - desk.drawnAt > DESK_STALE || isHeld(now) || (now.idle && now.snoozing === true && now.wakes !== true)) {
         desk.timer?.cancel()
         desk.timer = null
         return
@@ -520,7 +588,7 @@ export const register: Register = on => {
         return note ? { text, context: [note] } : { text }
       }
       case 'open': {
-        const opened = await $.ui.open({ id: PANE, title: 'Kuźnia Kruxa', focus: true, closeOnEscape: true })
+        const opened = await $.ui.open({ id: PANE, title: 'Kuźnia Kruxa', rows: PANE_ROWS, focus: true, closeOnEscape: true })
         return opened.isPlaced ? {} : { text: `${statusLine(await read($, modes))}\n${HELP}` }
       }
     }
@@ -538,6 +606,10 @@ export const register: Register = on => {
     if ('agentId' in e && e.agentId !== undefined) return next(e)
     plates.live = true
     plates.pending = true
+    // Mina mówi o ostatniej robocie. Po całej turze bez zdarzeń nie barwi już odpowiedzi o czymś innym.
+    if (!isEventful && (await read($, moods)).fade > 0) await update($, moods, () => CALM)
+    isEventful = false
+    underway.delete(undefined)
     await update($, working, () => true)
     await update($, strikes, () => 0)
     await update($, activity, () => null)
@@ -582,25 +654,32 @@ export const register: Register = on => {
     const tool = String(e.tool)
     const input = e as unknown as Record<string, unknown>
     const { agentId } = e
+    let doing: KruxActivity | null
     if (agentId === undefined) {
       let seed = 0
       await update($, sessionStrikes, count => { seed = count; return count + 1 })
       await update($, strikes, count => count + 1)
-      await noteStep($, undefined, describeTool(tool, input, seed))
+      doing = await noteStep($, undefined, describeTool(tool, input, seed))
     } else {
       const mate = known.get(agentId)
       if (mate !== undefined && !(await read($, crew)).members.some(one => one.agentId === agentId)) await enter($, agentId, mate)
-      await noteStep($, agentId, describeTool(tool, input))
+      doing = await noteStep($, agentId, describeTool(tool, input))
     }
     const awaits = agentId === undefined && workOf(tool, input) === 'agent'
     if (awaits) await update($, waiting, count => count + 1)
+    const others = underway.get(agentId) ?? []
+    if (doing !== null) {
+      others.push(doing)
+      underway.set(agentId, others)
+    }
     let result: Awaited<ReturnType<typeof next>>
     try {
       result = await next(e)
     } finally {
+      if (doing !== null) await stepDone($, agentId, others, doing)
       if (awaits) await update($, waiting, count => Math.max(0, count - 1))
     }
-    if (result.deny === undefined) await afterTool($, agentId, tool, input, result.isError === true, typeof result.text === 'string' ? result.text : '', result.result)
+    if (result.deny === undefined) await afterTool($, agentId, tool, input, result.isError === true, typeof result.text === 'string' ? result.text : '', result.result, result.isReadOnly === true)
     return result
   })
 
@@ -751,12 +830,13 @@ export const register: Register = on => {
       ...(plan.tally ? [Text({ dimColor: true, wrap: 'truncate-end', children: [plan.tally] })] : []),
     ]
     if (desk && 'Svg' in table) {
-      const art = table.Svg({ ...(await deskArt($, `band:${e.requestId}`, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
+      const art = table.Svg({ ...(await deskArt($, `band:${e.requestId}`, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
       // Podpis w jednym wierszu nad rysunkiem: czasownik, cel i ukryci kumple obok siebie.
       return Box({ flexDirection: 'column', children: [Box({ flexDirection: 'row', columnGap: CAPTION_GAP, children: captionLines }), art, theirs] })
     }
-    const caption = Box({ flexDirection: 'column', width: CAPTION_COLUMNS, children: captionLines })
     const forge = table.Client({ key: 'forge', module: './forge.ts', props: plan.stage.props, width: plan.stage.width, height: plan.stage.height })
+    if (plan.above) return Box({ flexDirection: 'column', children: [...rule, Box({ flexDirection: 'row', columnGap: CAPTION_GAP, height: 1, children: captionLines }), forge, theirs] })
+    const caption = Box({ flexDirection: 'column', width: CAPTION_COLUMNS, children: captionLines })
     return Box({
       flexDirection: 'column',
       children: [...rule, Box({ flexDirection: 'row', columnGap: CAPTION_GAP, alignItems: 'flex-start', children: [caption, forge] }), theirs],
@@ -788,17 +868,17 @@ export const register: Register = on => {
     return table.Client({ key: 'underlay', module: './underlay.ts', props, width, height })
   })
 
-  // Kopalnia obok rozmowy: te same liczby co tło Desktopu. Płótno tylko w terminalu; Desktop
-  // dostaje nieruchomy rysunek tła, a bez żadnego z nich zostaje jedna linia.
+  // Kopalnia obok rozmowy: te same liczby co tło Desktopu. Terminal rysuje ją płótnem, Desktop
+  // tym samym płótnem jako `Svg`, a bez żadnego z nich zostaje jedna linia.
   on('ui.render', { component: 'Pane', requestId: MINE_PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const columns = Math.min(MINE_MAX_COLUMNS, e.props.bodyColumns)
     const rows = Math.min(MINE_MAX_ROWS, Math.max(0, e.props.scroll.bodyRows))
+    const isStill = (await read($, still)) || !(await read($, modes)).animacje
     if (e.surface === GRID_SURFACE && 'Client' in table && !faulted.has('mine.ts') && columns >= ANNEX_MIN && rows >= ROOM_ROWS / 2) {
-      const isStill = (await read($, still)) || !(await read($, modes)).animacje
       return table.Client({ key: 'mine', module: './mine.ts', props: { ...(await mineValues($)), columns, rows, still: isStill }, width: columns, height: rows })
     }
-    if (e.surface === DESK_SURFACE && 'Svg' in table) return table.Svg({ source: backdropSvg(), alt: BACKDROP_ALT })
+    if (e.surface === DESK_SURFACE && 'Svg' in table) return table.Svg({ ...(await deskArt($, `mine:${e.requestId}`, Mine, { ...(await mineValues($)), ...MINE_DESK, still: isStill }, BACKDROP_ALT)) })
     return table.Text({ dimColor: true, wrap: 'truncate-end', children: ['Kopalnia potrzebować większego panelu.'] })
   })
 
@@ -823,14 +903,21 @@ export const register: Register = on => {
           $.ui.toast(userLine(mode, isOn))
         },
       })
-    const scale = e.props.bodyColumns >= forgeColumns('pane', 2) + 2 ? 2 : 1
+    // Tryby i horda mają pierwszeństwo przed rysunkiem: w niskim panelu horda staje w dwóch
+    // kolumnach, rysunek maleje, a potem znika.
+    const buttonRows = Math.ceil(MODES.length / Math.max(1, Math.floor((e.props.bodyColumns + 1) / (MODE_CELL + 1))))
+    const isRoomy = e.props.bodyColumns >= 2 * HORDE_CELL + 2
+    const spare = (hordeRows: number) => e.props.scroll.bodyRows - PANE_FIXED - buttonRows - hordeRows
+    const isPaired = isRoomy && spare(MATES.length) < 4
+    const left = spare(isPaired ? Math.ceil(MATES.length / 2) : MATES.length)
+    const scale = left >= 7 && e.props.bodyColumns >= forgeColumns('pane', 2) + 2 ? 2 : 1
     // Ogień czuje robotę: pełny w turze, żar w spoczynku, dym, gdy Krux zły po smrodzie.
     const heat = mood === 'grumpy' ? 'smoke' : isWorking ? 'blaze' : 'ember'
     const smithy: ForgeProps = { variant: 'pane', scale, still: isStill, rest: false, slots: 1, heat, bubbleRows: false, orcs: [{ key: 'krux', face: 'Krux', scene: 'hammer', mood }], bubble: null }
     const art =
       e.surface === DESK_SURFACE && 'Svg' in table
-        ? [table.Svg({ ...(await deskArt($, `pane:${e.requestId}`, { ...smithy, scale: 1 }, 'Krux kuć przy palenisku')) })]
-        : e.surface === GRID_SURFACE && 'Client' in table && !faulted.has('forge.ts') && e.props.bodyColumns >= forgeColumns('pane', 1)
+        ? [table.Svg({ ...(await deskArt($, `pane:${e.requestId}`, Forge, { ...smithy, scale: 1 }, 'Krux kuć przy palenisku')) })]
+        : e.surface === GRID_SURFACE && 'Client' in table && !faulted.has('forge.ts') && left >= 4 && e.props.bodyColumns >= forgeColumns('pane', 1)
           ? [
               table.Client({
                 key: `forge-pane-${scale}-${isStill ? 'still' : 'live'}`,
@@ -863,14 +950,19 @@ export const register: Register = on => {
           flexDirection: 'column',
           children: [
             Text({ bold: true, children: ['Horda'] }),
-            ...MATES.map(mate =>
-              Box({
-                key: `orc-${mate}`,
-                flexDirection: 'row',
-                columnGap: 1,
-                children: [Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(6)] }), Text({ dimColor: true, children: [ROSTER[mate].trade] })],
-              }),
-            ),
+            Box({
+              flexDirection: isPaired ? 'row' : 'column',
+              ...(isPaired ? { flexWrap: 'wrap' as const, columnGap: 2 } : {}),
+              children: MATES.map(mate =>
+                Box({
+                  key: `orc-${mate}`,
+                  flexDirection: 'row',
+                  columnGap: 1,
+                  ...(isPaired ? { width: HORDE_CELL } : {}),
+                  children: [Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(6)] }), Text({ dimColor: true, wrap: 'truncate-end', children: [ROSTER[mate].trade] })],
+                }),
+              ),
+            }),
           ],
         }),
         Text({ dimColor: true, children: [`1–${MODES.length} przełączają · Esc zamyka · /krux kopalnia`] }),

@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { isBackgroundToolCall, testsPass } from '../hooks/outcome'
+import { hasRun, isBackgroundToolCall, testRun } from '../hooks/outcome'
 
-const run = (output: string, isError = false) => testsPass(output, isError)
+const run = (output: string, isError = false) => testRun(output, isError) === 'pass'
 
 test('a call in the background has no result yet, whoever sent it there', () => {
   expect(isBackgroundToolCall('Bash', { command: 'npm test' })).toBe(false)
@@ -22,6 +22,31 @@ test('one red summary among many turns the run red, a nonzero exit alone does to
   expect(run('5 runs, 9 assertions, 0 failures, 1 errors, 0 skips')).toBe(false)
   expect(run('5 runs, 9 assertions, 0 failures, 0 errors, 0 skips')).toBe(true)
   expect(run('packages/a test:  Tests  3 passed (3)\npackages/b test:  Tests  1 failed | 2 passed (3)')).toBe(false)
+})
+
+// Kod 1 z innej komendy łańcucha (`npm test; grep -c x plik`): testy przeszły, ale łańcuch padł.
+test('a green summary behind a nonzero exit is neither red tests nor a reason for pride', () => {
+  for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds']) {
+    expect([output, testRun(`Exit code 1\n${output}`, true)]).toEqual([output, null])
+  }
+  expect(testRun('Exit code 1\n(fail) a > b\n 3 pass\n 1 fail', true)).toBe('fail')
+  // Runner, który nie wstał, nie mówi nic zielonego.
+  expect(testRun('Exit code 1\nnpm error Missing script: "test"', true)).toBe('fail')
+  expect(testRun('Exit code 1\n0 pass\n0 fail', true)).toBe('fail')
+})
+
+test('a command that was refused or stopped never ran', () => {
+  expect(hasRun('Exit code 1\n1 failed', true)).toBe(true)
+  expect(hasRun('Exit code 1370', true)).toBe(true)
+  expect(hasRun('', false)).toBe(true)
+  for (const text of ['Permission to use Bash with command npm test has been denied.', "The user doesn't want to proceed with this tool use.", '', 'Exit code 137\n\nThis command was cut off: it was killed', 'Exit code 130', 'Exit code 143\n1 failed']) expect([text, hasRun(text, true)]).toEqual([text, false])
+})
+
+test('padded output costs nothing: a wide table does not hold the tool result back', () => {
+  const started = Date.now()
+  testRun(Array.from({ length: 15 }, () => `${' '.repeat(2000)}x`).join('\n'), false)
+  for (const filler of [' ', '1', '1.', '[1', '(1 ']) testRun(`FAIL a${filler.repeat(15_000)}x`, false)
+  expect(Date.now() - started).toBeLessThan(200)
 })
 
 test('failures in the output win over a zero exit, as behind a pipe to tail', () => {

@@ -4,12 +4,14 @@ import { EMPTY_LORE, recordTool } from '../hooks/lore'
 import { CALM, FADE_TOOLS, bubbleFor, mateIn, mateMoodAfter, mateOfType, mateStep, moodsAfter, moodsTick } from '../hooks/mood'
 import { describeTool } from '../hooks/voice'
 
-const failed = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, true).lore
+const failed = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, true, 'Exit code 1').lore
 const passed = recordTool(failed, 'Bash', { command: 'npm test' }, false).lore
+// Tak silnik zaczyna błąd komendy, która ruszyła.
+const EXIT = 'Exit code 1'
 const NOTHING = { lore: EMPTY_LORE, event: null }
 
 test('only a finished test run, build, commit, teardown or crash counts as an event', async () => {
-  const bash = (command: string, isError = false, text = '') => recordTool(EMPTY_LORE, 'Bash', { command }, isError, text)
+  const bash = (command: string, isError = false, text = isError ? EXIT : '') => recordTool(EMPTY_LORE, 'Bash', { command }, isError, text)
   expect(bash('npm test', true)).toEqual({ lore: { ...EMPTY_LORE, testFails: 1 }, event: 'test-fail' })
   expect(bash('npm test')).toEqual({ lore: EMPTY_LORE, event: 'test-pass' })
   expect(bash('npx tsc -p .', true)).toEqual({ lore: { ...EMPTY_LORE, buildFails: 1 }, event: 'build-fail' })
@@ -33,10 +35,10 @@ test('a build fails by its output too, and lint warnings alone are no failure', 
 
 test('a failed look around is no cave-in: grep without hits, git diff with exit 1', async () => {
   for (const command of ['grep -rn nope hooks', 'ls /nope', 'git diff --exit-code']) {
-    expect(recordTool(EMPTY_LORE, 'Bash', { command }, true)).toEqual(NOTHING)
+    expect(recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)).toEqual(NOTHING)
   }
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm install' }, true).event).toBe('zawał')
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git commit -m x' }, true).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm install' }, true, EXIT).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git commit -m x' }, true, EXIT).event).toBe('zawał')
 })
 
 // Te odczyty kodem 1 odpowiadają „nie” albo „różne”: brak pliku, różnica, brak klucza.
@@ -58,11 +60,11 @@ test('reads that answer no with exit 1 are no cave-in, and git global options hi
     'git --no-pager diff --exit-code',
     'git -P log -1',
   ]) {
-    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true)]).toEqual([command, NOTHING])
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)]).toEqual([command, NOTHING])
   }
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git --no-pager commit -m x' }, false)).toMatchObject({ event: 'commit' })
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git merge feature/x' }, true).event).toBe('zawał')
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'test -f a && ./deploy.sh' }, true).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git merge feature/x' }, true, EXIT).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'test -f a && ./deploy.sh' }, true, EXIT).event).toBe('zawał')
   expect(describeTool('Bash', { command: 'git tag v1.2' }).scene).toBe('seal')
   expect(describeTool('Bash', { command: 'git --no-pager log' }).scene).toBe('torch')
 })
@@ -74,12 +76,12 @@ test('a read in a command chain cannot hide a failed action', async () => {
     'git status && ./deploy.sh',
     'grep -l x src | xargs sed -i s/x/y/g',
   ]) {
-    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true).event]).toEqual([command, 'zawał'])
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT).event]).toEqual([command, 'zawał'])
   }
   for (const command of ['pwd && git status', 'cat in.json | head -10', 'git diff --exit-code || git status', 'cd /repo && grep -rn foo .']) {
-    expect(recordTool(EMPTY_LORE, 'Bash', { command }, true)).toEqual(NOTHING)
+    expect(recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)).toEqual(NOTHING)
   }
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'cd /repo && ./deploy.sh' }, true).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'cd /repo && ./deploy.sh' }, true, EXIT).event).toBe('zawał')
 })
 
 test('failures in the output turn a zero exit red, whatever the exit code of the pipe', async () => {
@@ -99,7 +101,7 @@ test('a run sent to the background by the shell is not a run either, a foregroun
     expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, false, '')]).toEqual([command, NOTHING])
   }
   for (const command of ['npm run dev & npm test', 'npm test &> log', 'npm test 2>&1 | tail -5', 'npm test |& tail -5', 'npm test & wait', 'npm run test:a & npm run test:b & wait']) {
-    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, '1 failed').event]).toEqual([command, 'test-fail'])
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, `${EXIT}\n1 failed`).event]).toEqual([command, 'test-fail'])
   }
 })
 
@@ -154,16 +156,28 @@ test('a mate step names the tool and its target, never Krux', async () => {
   expect(text.startsWith('Krux')).toBe(false)
 })
 
-test('a mate step beats the thought of Krux, and the thought names the tool at hand', async () => {
+test('a mate step beats the thought of Krux, and the thought stays short: the caption names the target', async () => {
   const base = { working: true, activity: describeTool('Read', { file_path: '/repo/forge.ts' }, 0), moods: CALM, seed: 0 }
   const step = { kind: 'step' as const, key: 'a2', speaker: 'Niuch' as const, text: 'węszyć lore' }
   expect(bubbleFor({ ...base, held: step })).toBe(step)
   // Agent w tle kuje dalej, gdy tura Kruxa już się skończyła.
   expect(bubbleFor({ ...base, working: false, activity: null, held: step })).toBe(step)
   for (let seed = 0; seed < 12; seed += 1) {
-    const krux = bubbleFor({ ...base, seed, held: null })
-    expect(krux).toMatchObject({ kind: 'thought', key: 'krux', speaker: 'Krux', text: expect.stringContaining('forge.ts') })
+    const krux = bubbleFor({ ...base, seed, held: null })!
+    expect(krux).toMatchObject({ kind: 'thought', key: 'krux', speaker: 'Krux' })
+    expect(krux.text).not.toContain('forge.ts')
+    expect(krux.text.length).toBeLessThan(28)
   }
+})
+
+test('a refused command moves nobody, and a chain the engine calls read-only is no cave-in', async () => {
+  for (const command of ['npm test', 'npx tsc -p .', './deploy.sh', 'git commit -m x']) {
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, 'Permission to use Bash has been denied.')]).toEqual([command, NOTHING])
+  }
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'python3 show.py' }, true, EXIT, undefined, true)).toEqual(NOTHING)
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'python3 show.py' }, true, EXIT).event).toBe('zawał')
+  // Zielone testy i kod 1 innej komendy: ani smród, ani duma.
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test; grep -c x a' }, true, `${EXIT}\n5 pass\n0 fail`)).toEqual(NOTHING)
 })
 
 test('after the work nobody comments: no bubble at rest, whatever happened before', async () => {

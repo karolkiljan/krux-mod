@@ -395,3 +395,9 @@ function frown(grid: string[][]): void {
 export function pad(rows: Frame): string[] {
   return Array.from({ length: H }, (_, y) => (rows[y] ?? '').padEnd(W, '.').slice(0, W))
 }
+
+// Ograniczenie ruchu z ustawień terminala, a bez niego z systemu: widzi je tylko powierzchnia
+// `Client`, więc każde płótno dokłada je do swojego `still`. Desktop i Orca go nie podają.
+export function calmed<P extends { still: boolean }>(props: P, surface: { readonly isMotionReduced?: boolean }): P {
+  return surface.isMotionReduced === true && !props.still ? { ...props, still: true } : props
+}

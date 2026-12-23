@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, TestBody } from 'claude-code/testing'
-import type { AgentStatus, CommandSpec, TurnStepChunk, TurnStepResult } from 'claude-code'
+import type { AgentStatus, CommandSpec, PluginState, TurnStepChunk, TurnStepResult } from 'claude-code'
 
 import type { KruxCrew, KruxLore } from '../types'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
@@ -32,6 +32,7 @@ const ORIGIN = { kind: 'composer' as const }
 
 // Wszystko, co Claude Code odpowiedziałby modowi, z magazynem w Mapie.
 type Extras = {
+  onOpen?: (request: { id: string; rows?: number }) => void
   settings?: Record<string, unknown>
   plugins?: string[]
   commands?: CommandSpec[]
@@ -39,6 +40,7 @@ type Extras = {
   toasts?: string[]
   opened?: string[]
   paneWaits?: boolean
+  toolGate?: Record<string, Promise<void>>
   agents?: { id: string; status: AgentStatus; description?: string; type?: string }[]
   agentGate?: Promise<void>
   toolError?: string
@@ -69,6 +71,7 @@ function engine(on: On, saved: Map<string, unknown>, extras: Extras = {}) {
   on('ui.toast', ($, e) => { extras.toasts?.push(String(e.text)); return { value: undefined } })
   on('ui.open', ($, e) => {
     extras.opened?.push(String(e.id))
+    extras.onOpen?.(e)
     return { value: extras.paneWaits ? { isPlaced: false, reason: 'test' } : { isPlaced: true } }
   })
   on('session.start', () => ({ cwd: '/work' }))
@@ -89,8 +92,10 @@ function engine(on: On, saved: Map<string, unknown>, extras: Extras = {}) {
   on('tool.call', async ($, e) => {
     extras.onToolCall?.()
     if ((String(e.tool) === 'Agent' || String(e.tool) === 'Task') && extras.agentGate) await extras.agentGate
+    await extras.toolGate?.[String(e.tool)]
     if (extras.toolReply) return extras.toolReply
-    return extras.toolError ? { isError: true as const, result: extras.toolError, text: extras.toolError } : { result: 'ok' }
+    // Silnik zaczyna tekst błędu komendy, która ruszyła, od kodu wyjścia.
+    return extras.toolError ? { isError: true as const, result: extras.toolError, text: `Exit code 1\n${extras.toolError}` } : { result: 'ok' }
   })
   on('ui.render', ($, e) => {
     const { word, text } = e.props as { word?: string; text?: unknown }
@@ -113,6 +118,21 @@ function inLoop(agentId: string, input: Record<string, unknown>) {
 async function start($: Engine, clock?: { settle(): Promise<void> }) {
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await clock?.settle()
+}
+
+// Ostatnie wartości, które mod zapisał w `$.state`: test nie ma do niego odczytu.
+function stateOf(on: On) {
+  const saved = new Map<string, unknown>()
+  on('state.set', ($, e, next) => {
+    if (e.plugin === 'krux-mod') saved.set(String(e.key), e.value)
+    return next(e)
+  })
+  return <K extends keyof PluginState['krux-mod']>(key: K) => saved.get(key) as PluginState['krux-mod'][K] | undefined
+}
+
+// Czeka, aż hook dojdzie do stanu, którego test nie może doczekać się inaczej.
+async function until(holds: () => boolean) {
+  for (let i = 0; i < 200 && !holds(); i += 1) await Promise.resolve()
 }
 
 function command($: Engine, args: string) {
@@ -524,8 +544,9 @@ test('model chunks change the phase live and pass through with their result inta
       received.push(chunk)
       const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
       const orcs = ((await ui.find({ key: 'forge' }))!.props.props as { orcs: { key: string; scene: string }[] }).orcs
-      expect(orcs.find(orc => orc.key === (agentId ?? 'krux'))!.scene).toBe(chunk.kind === 'thinking' ? 'think' : 'write')
-      if (agentId !== undefined) expect(orcs[0]!.scene).toBe('write')
+      expect(orcs.find(orc => orc.key === (agentId ?? 'krux'))!.scene).toBe(agentId === undefined ? 'hammer' : chunk.kind === 'thinking' ? 'think' : 'write')
+      // Krux ma już stanowisko z narzędzia: duma przy nim, a fazę mówi podpis.
+      if (agentId === undefined) expect(await ui.find({ type: 'Text', text: chunk.kind === 'thinking' ? /^Krux (?:dumać|ważyć|mielić)/u : /^Krux (?:skrobać|ryć|ciosać)/u })).toBeDefined()
       await ui.unmount()
     }
     expect(received).toEqual(chunks)
@@ -787,7 +808,8 @@ test('after a failed run the bubble keeps naming the work at hand, never the res
     await ui.unmount()
     return text
   }
-  expect(await said()).toContain('npm test')
+  expect(await said()).toMatch(/\S/u)
+  expect(await said()).not.toMatch(/Smród|Robak|Padły|cache/u)
   // Kumpel ze złym wynikiem też mówi tylko, co robi.
   await $.agent.spawn(spawnOf({ prompt: 'Młot: testy', description: 'Młot' }))
   await $.tool.call(inLoop('a1', { tool: 'Bash', command: 'npm test' }))
@@ -845,7 +867,7 @@ test('on a narrow terminal mates leave before Krux and the caption counts them',
   await $.turn.start({ text: 'szukaj', turnId: 't1' })
   await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad' }))
   await $.agent.spawn(spawnOf({ prompt: 'Młot, testy.', description: 'Młot: testy' }))
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 60 } })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 60, maxRows: 7 } })
   expect(await ui.find({ key: 'forge' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^\+2 z hordy/ })).toBeDefined()
   expect(await forgeColors(ui)).not.toContain(NIUCH)
@@ -927,6 +949,69 @@ test('an agent no longer running drops off the stage even without its completion
   await clock.advance(2000)
   const gone = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await forgeColors(gone)).not.toContain(LONT)
+})
+
+test('a mate waiting on his own agent stays on stage, an idle or killed one leaves', async ($, on) => {
+  const state = stateOf(on)
+  const agents: { id: string; status: AgentStatus }[] = [{ id: 'a1', status: 'waiting' }]
+  const clock = engine(on, new Map(), { agents })
+  await start($)
+  await $.agent.spawn(spawnOf({ prompt: 'Lont, rozbiórka.', description: 'Lont: rozbiórka' }))
+  const members = () => state('crew')?.members.length
+  await clock.advance(6000)
+  expect(members()).toBe(1)
+  agents[0]!.status = 'killed'
+  await clock.advance(2000)
+  expect(members()).toBe(0)
+})
+
+test('of two tools at once the scene returns to the one still running', async ($, on) => {
+  const state = stateOf(on)
+  let open = () => {}
+  engine(on, new Map(), { toolGate: { Bash: new Promise<void>(done => { open = done }) } })
+  await start($)
+  await $.turn.start({ text: 'testy', turnId: 't1' })
+  const scene = () => state('activity')?.scene
+  const tests = $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await until(() => scene() === 'test')
+  await $.tool.call({ tool: 'Read', file_path: '/repo/a.ts' })
+  expect(scene()).toBe('test')
+  open()
+  await tests
+})
+
+test('a long phase sends Krux for its own kit, a short one leaves him at the last tool', async ($, on) => {
+  const state = stateOf(on)
+  const clock = engine(on, new Map())
+  on('turn.step', async function* (_$, e) {
+    yield { kind: 'thinking', index: 0, text: 'Hmm', ref: 1 } as TurnStepChunk
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: 'claude-opus-5-6' } } as TurnStepResult
+  })
+  await start($)
+  await $.turn.start({ text: 'kuj', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'a', new_string: 'b' })
+  for await (const _chunk of $.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-6', messageCount: 1 })) void _chunk
+  const doing = () => state('activity')
+  await clock.advance(5000)
+  expect(doing()).toMatchObject({ scene: 'think', station: 'hammer' })
+  await clock.advance(4000)
+  expect(doing()?.scene).toBe('think')
+  expect(doing()?.station).toBeUndefined()
+})
+
+test('a face outlives the turn of its event by one turn, not by the whole talk after it', async ($, on) => {
+  const state = stateOf(on)
+  const extras: Extras = { toolError: 'boom' }
+  engine(on, new Map(), extras)
+  await start($)
+  const face = () => state('mood')?.faces.Krux
+  await $.turn.start({ text: 'wdróż', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: './deploy.sh' })
+  expect(face()).toBe('grumpy')
+  await $.turn.start({ text: 'czemu padło?', turnId: 't2' })
+  expect(face()).toBe('grumpy')
+  await $.turn.start({ text: 'a co z README?', turnId: 't3' })
+  expect(face()).toBe('calm')
 })
 
 test('band redraws never ask for the agent list, only the stage clock does', async ($, on) => {
@@ -1045,6 +1130,22 @@ test('all mode buttons sit in equal cells that wrap to the pane width', async ($
   expect(wrap?.props?.flexWrap).toBe('wrap')
 })
 
+test('a low pane gives its rows to the modes and the horde first, then to the smith', async ($, on) => {
+  const asked: (number | undefined)[] = []
+  engine(on, new Map(), { onOpen: request => asked.push(request.rows) })
+  await start($)
+  await command($, '')
+  expect(asked).toEqual([21])
+  const smith = async (bodyRows: number) => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, scroll: { offset: 0, bodyRows } } })
+    for (const mode of MODES) expect(await ui.find({ key: `toggle-${mode}` })).toBeDefined()
+    const height = (await ui.find({ type: 'Client' }))?.props.height
+    await ui.unmount()
+    return height
+  }
+  expect([await smith(21), await smith(16), await smith(9)]).toEqual([6, 3, undefined])
+})
+
 test('reduced motion keeps the smith still', async ($, on) => {
   engine(on, new Map(), { settings: { prefersReducedMotion: true } })
   await start($)
@@ -1134,7 +1235,7 @@ test('a nameplate lies on the engine’s blank row, scrolls away with its messag
 })
 
 test('the reply edge takes the colour of the event: red after a failed run, green after a green one, and old blocks keep theirs', async ($, on) => {
-  const extras: { toolError?: string } = { toolError: '1 failed' }
+  const extras: Extras = { toolError: '1 failed' }
   engine(on, new Map(), extras)
   await start($)
   const edgeOf = async (requestId: string) => {
@@ -1152,6 +1253,10 @@ test('the reply edge takes the colour of the event: red after a failed run, gree
   delete extras.toolError
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(await edgeOf('green')).toEqual([OK_COLOR])
+  // Odmowa zgody to nie czerwone testy: komenda w ogóle nie ruszyła.
+  extras.toolReply = { result: null, isError: true, text: 'Permission to use Bash with command npm test has been denied.' }
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect(await edgeOf('refused')).toEqual([OK_COLOR])
   // Przerysowany dawny blok nie zmienia koloru razem z humorem.
   expect([await edgeOf('red'), await edgeOf('calm'), await edgeOf('old')]).toEqual([[ALARM_COLOR], [SPEAKER_COLOR.Krux], [SPEAKER_COLOR.Krux]])
 })
@@ -1376,7 +1481,7 @@ test('after /resume the redrawn history wears a nameplate on every dot until the
 })
 
 test('a test moved to the background by the engine leaves the red run red, for Krux and for a mate', async ($, on) => {
-  const extras: Extras = { agents: [{ id: 'a1', status: 'running' }], toolReply: { result: { exitCode: 1 }, isError: true, text: '1 fail\n0 pass' } }
+  const extras: Extras = { agents: [{ id: 'a1', status: 'running' }], toolReply: { result: { exitCode: 1 }, isError: true, text: 'Exit code 1\n1 fail\n0 pass' } }
   let latestLore: KruxLore | undefined
   let latestCrew: KruxCrew | undefined
   let red: unknown
@@ -1462,8 +1567,9 @@ test('the backdrop mode sets the mine theme, draws it on the desktop with sessio
   const saved = new Map<string, unknown>()
   const themes: unknown[] = []
   const sounds: boolean[] = []
+  const schemes = new Set<unknown>()
   let cleared = 0
-  on('theme.set', (_$, e) => { themes.push(e.backdrop); sounds.push(e.sound !== undefined); return { value: { isDrawn: true, requestId: 'theme-1' } } })
+  on('theme.set', (_$, e) => { schemes.add(e.overrideColorScheme); themes.push(e.backdrop); sounds.push(e.sound !== undefined); return { value: { isDrawn: true, requestId: 'theme-1' } } })
   on('theme.clear', () => { cleared += 1; return { value: { isDrawn: false, reason: 'cleared' } } })
   on('classic.SessionStart', () => ({}))
   engine(on, saved)
@@ -1501,6 +1607,8 @@ test('the backdrop mode sets the mine theme, draws it on the desktop with sessio
   expect(sounds).toEqual([true, true])
   await command($, 'dźwięk off')
   expect([themes.length, sounds[2], cleared]).toEqual([3, false, 0])
+  // Kopalnia jest ciemna: jasny tryb aplikacji pisałby na niej ciemnym tekstem.
+  expect([...schemes]).toEqual(['dark'])
   await command($, 'tlo off')
   expect(cleared).toBe(1)
   // Bez tła dźwięk nie ma motywu, więc mod nie rusza wyglądu aplikacji.
@@ -1526,7 +1634,7 @@ const MINE_PROPS = { title: 'Kopalnia', isFocused: false, bodyColumns: 40, place
 
 test('the mine draws a live canvas beside the conversation in the terminal, fed the session numbers', async ($, on) => {
   const opened: string[] = []
-  engine(on, new Map(), { opened })
+  const clock = engine(on, new Map(), { opened })
   await start($)
   // Nic nie otwiera się samo: panel stoi tylko na prośbę Morry.
   expect(opened).toEqual([])
@@ -1551,9 +1659,17 @@ test('the mine draws a live canvas beside the conversation in the terminal, fed 
   const canvas = (await huge.find({ type: 'Client' }))!
   expect([canvas.props.width, canvas.props.height]).toEqual([140, 56])
   await huge.unmount()
-  // Desktop dostaje nieruchomy rysunek tła.
+  // Desktop rysuje tę samą kopalnię jako `Svg` i rusza ją zegarem moda; w bezruchu stoi.
   const desk = await $.ui.mount({ ...MINE, surface: 'desktop', props: MINE_PROPS })
-  expect(String((await desk.find({ type: 'Svg' }))!.props.source).startsWith('<svg')).toBe(true)
+  const source = async () => String((await desk.find({ type: 'Svg' }))!.props.source)
+  const before = await source()
+  expect(before.startsWith('<svg')).toBe(true)
+  await clock.advance(1500)
+  expect(await source()).not.toBe(before)
+  await command($, 'animacje off')
+  const stood = await source()
+  await clock.advance(1500)
+  expect(await source()).toBe(stood)
 })
 
 const UNDER = { plugin: 'krux-mod', surface: 'terminal', component: 'Underlay', requestId: 'site:underlay', viewport: { columns: 120, rows: 40 }, props: { columns: 120, rows: 40, isWorking: false, view: {} } } as const

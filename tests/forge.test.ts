@@ -7,7 +7,7 @@ import { CALM } from '../hooks/mood'
 import { MATES } from '../hooks/roster'
 import { ACTS, CHEER_FROM, CHEER_TO, CUE_FRAMES, WINCE_TO, DUET_FRAMES, SPEAKER_COLOR, WALL_MIN, DUET_GAP, ERRAND_FRAMES, PALETTE, RISE_FRAMES, TOAST_RETURN, carried, doorX, errandEnd, errandPose, floorStart, kitAt, kitReach, quartersDoor, routeOf, stationX, tossFrames, trackGrid } from '../hooks/sprites'
 import type { Track } from '../hooks/sprites'
-import { STAND, legAt, pad } from '../hooks/stage'
+import { STAND, calmed, legAt, pad } from '../hooks/stage'
 import { drawHeadless, headless, svgOf } from '../hooks/vector'
 
 // Powierzchnia na niby: stan, zegar klatek i elementy jako zwykłe obiekty.
@@ -54,7 +54,7 @@ test('every band with bubble rows has the room, also on an 80-column terminal', 
   // (zrzut prawdziwego TUI). Wiersze dymka pas ma od 74 kolumn (terminal 79), i od nich stoi pokój.
   for (let columns = 70; columns <= 90; columns += 1) {
     for (const working of [true, false]) {
-      const plan = bandPlan({ working, activity: working ? { scene: 'hammer', verb: 'Krux kuć', target: '' } : null, strikes: 1, total: 1, moods: CALM, members: [], held: null, waiting: false, still: false, now: 10_000, columns, rows: 10, hasClient: true })
+      const plan = bandPlan({ working, activity: working ? { scene: 'hammer', verb: 'Krux kuć', target: '' } : null, strikes: 1, total: 1, moods: CALM, members: [], held: null, waiting: false, still: false, now: 10_000, columns, rows: 7, hasClient: true })
       if (plan.stage === null) continue
       const { surface } = surfaceOf()
       const tree = JSON.stringify(draw(plan.stage.props, surface))
@@ -2126,4 +2126,18 @@ test('with the gallery a stroller walks over to the cart, rolls it a few columns
   const chores = new Set<string>()
   for (let i = 0; i < 3000; i++) { plain.tick(); draw(room, plain.surface); const stroll = (plain.surface.state as Lively).stroll; if (stroll?.chore) chores.add(stroll.chore) }
   expect([chores.size > 1, chores.has('cart')]).toEqual([true, false])
+})
+
+// Ograniczony ruch podaje silnik płótnu wprost (ustawienie systemu), obok `prefersReducedMotion` z propsów.
+test('reduced motion of the surface holds every canvas, whatever the props say', () => {
+  const live = { still: false, columns: 80 }
+  expect(calmed(live, {})).toBe(live)
+  expect(calmed(live, { isMotionReduced: false })).toBe(live)
+  expect(calmed(live, { isMotionReduced: true })).toEqual({ still: true, columns: 80 })
+  const { surface, tick } = surfaceOf()
+  const reduced = Object.assign(surface, { isMotionReduced: true })
+  const props = { ...FLAT, orcs: [{ ...KRUX, scene: 'hammer' as const }] }
+  const first = JSON.stringify(draw(props, reduced))
+  for (let step = 0; step < 8; step += 1) tick()
+  expect(JSON.stringify(draw(props, reduced))).toBe(first)
 })
