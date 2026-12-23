@@ -272,12 +272,14 @@ export function poseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
   return rows.length === 0 ? null : { rows, x: me.x, y: y - rows.length }
 }
 
-type SpacerState = { me: Walker; beat: number; input: Input; still: boolean }
+type SpacerState = { me: Walker; beat: number; input: Input; still: boolean; told: boolean }
 
 const Spacer: ClientModule<SpacerProps, SpacerState> = (given, surface) => {
   const props = calmed(given, surface)
   const input: Input = { working: props.working, cue: props.cue }
-  const state = surface.state ?? { me: { ...firstWalker(0), cue: props.cue?.id ?? 0 }, beat: 0, input, still: props.still }
+  const state = surface.state ?? { me: { ...firstWalker(0), cue: props.cue?.id ?? 0 }, beat: 0, input, still: props.still, told: surface.isMotionReduced }
+  // O bezruchu z systemu wie tylko powierzchnia: hook dowiaduje się od płótna i stawia Kruxa w kuźni.
+  if (surface.state === undefined || state.told !== surface.isMotionReduced) surface.post({ isMotionReduced: surface.isMotionReduced })
   if (surface.state === undefined) {
     let beat = 0
     let shapes = ''
@@ -295,8 +297,8 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (given, surface) => {
       if (me !== now.me) surface.setState({ ...now, me, beat })
     })
   }
-  if (surface.state === undefined || state.still !== props.still || state.input.working !== input.working || state.input.cue?.id !== input.cue?.id) {
-    surface.setState({ ...state, input, still: props.still })
+  if (surface.state === undefined || state.told !== surface.isMotionReduced || state.still !== props.still || state.input.working !== input.working || state.input.cue?.id !== input.cue?.id) {
+    surface.setState({ ...state, input, still: props.still, told: surface.isMotionReduced })
   }
   const pose = props.still ? null : poseOf(state.me, props.mood, state.beat)
   surface.onPointer(event => {
