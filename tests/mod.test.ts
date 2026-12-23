@@ -1224,6 +1224,42 @@ test('with reduced motion there is no stroll: Krux stays in the forge', async ($
   expect(await band.find({ key: 'forge' })).toBeDefined()
 })
 
+test('when only the system asks for less motion, Krux goes back to the forge and strolls again once it stops', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  await talk.resize({ columns: 40, rows: 8 })
+  const hasForge = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface })
+    const found = await ui.find(surface === 'terminal' ? { key: 'forge' } : { type: 'Svg' })
+    await ui.unmount()
+    return found !== undefined
+  }
+  expect(await hasForge('terminal')).toBe(false)
+  await talk.setMotionReduced(true)
+  await talk.advance(FRAME_MS * 12)
+  expect(await hasForge('terminal')).toBe(true)
+  // Druga powierzchnia tej samej sesji ma własny system.
+  expect(await hasForge('desktop')).toBe(false)
+  expect(await talk.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
+  // Bez spaceru nikt nie odwoła meldunku, więc pas go nie słucha: o ruch pyta sama kuźnia.
+  const bandIsStill = async () => {
+    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface: 'terminal' })
+    const props = (await ui.find({ key: 'forge' }))?.props.props as { still: boolean }
+    await ui.unmount()
+    return props.still
+  }
+  expect(await bandIsStill()).toBe(true)
+  await command($, 'spacer off')
+  expect(await bandIsStill()).toBe(false)
+  await command($, 'spacer on')
+  await talk.setMotionReduced(false)
+  await talk.advance(FRAME_MS * 12)
+  expect(await hasForge('terminal')).toBe(false)
+  expect((await talk.findAll({ type: 'Text', in: 'spacer' })).length).toBeGreaterThan(0)
+})
+
 test('reduced motion keeps the smith still', async ($, on) => {
   engine(on, new Map(), { settings: { prefersReducedMotion: true } })
   await start($)
