@@ -106,7 +106,9 @@ export function stroll(to: number, props: readonly Layer[], held: Frame = []): F
 type Canvas = string[][]
 
 function canvas(): Canvas {
-  return Array.from({ length: H }, () => Array.from({ length: W }, () => '.'))
+  const c: Canvas = []
+  for (let y = 0; y < H; y += 1) c.push(new Array<string>(W).fill('.'))
+  return c
 }
 
 function put(c: Canvas, x: number, y: number, cell: string): void {
@@ -117,7 +119,10 @@ function put(c: Canvas, x: number, y: number, cell: string): void {
 
 // Nakłada sprite od (x, y); '.' w sprite niczego nie zasłania.
 function stamp(c: Canvas, sprite: Frame, x = 0, y = 0): Canvas {
-  sprite.forEach((row, dy) => [...row].forEach((cell, dx) => cell !== '.' && put(c, x + dx, y + dy, cell)))
+  for (let dy = 0; dy < sprite.length; dy += 1) {
+    const row = sprite[dy]!
+    for (let dx = 0; dx < row.length; dx += 1) if (row[dx] !== '.') put(c, x + dx, y + dy, row[dx]!)
+  }
   return c
 }
 

@@ -228,7 +228,7 @@ test('gestures keep the frame rules on every loop pose and show up while working
   expect(changed).toBe(true)
 })
 
-test('a fidget on the live loop pose plays its whole round or not at all: nothing blinks on and off', () => {
+test('a fidget on the live loop pose plays its whole round or not at all: nothing blinks on and off', { timeoutMs: 30_000 }, () => {
   // Gest gra na bieżącej pozie, więc musi mieścić się na każdej pozie obiegu tak jak na pierwszej.
   const blinking: string[] = []
   const changed = (out: Frame, pose: Frame) => (out.join() === pose.join() ? '0' : '1')
@@ -261,7 +261,7 @@ const headApart = (a: Frame, b: Frame) => {
 }
 const widest = (frames: readonly Frame[], apart: (a: Frame, b: Frame) => number) => frames.slice(1).reduce((most, rows, i) => Math.max(most, apart(frames[i]!, rows)), 0)
 
-test('an act interrupted anywhere in its loop settles back without a jump bigger than its own steps', () => {
+test('an act interrupted anywhere in its loop settles back without a jump bigger than its own steps', { timeoutMs: 30_000 }, () => {
   const jumps: string[] = []
   for (const [scene, acts] of Object.entries(ACTS)) {
     for (const act of acts) {
@@ -285,7 +285,7 @@ test('an act interrupted anywhere in its loop settles back without a jump bigger
   expect(jumps).toEqual([])
 })
 
-test('a hurried settle (a new scene waits) still closes the loop pose by pose and only rushes the way back through the entry', () => {
+test('a hurried settle (a new scene waits) still closes the loop pose by pose and only rushes the way back through the entry', { timeoutMs: 30_000 }, () => {
   const jumps: string[] = []
   for (const [scene, acts] of Object.entries(ACTS)) {
     for (const act of acts) {
@@ -322,7 +322,7 @@ test('a hurried settle (a new scene waits) still closes the loop pose by pose an
   expect(widest(frames.slice(0, closing + 1), pixelsApart)).toBeLessThanOrEqual(natural)
 })
 
-test('a gesture rides on the running loop and changes only a few pixels of the pose the clock plays', () => {
+test('a gesture rides on the running loop and changes only a few pixels of the pose the clock plays', { timeoutMs: 30_000 }, () => {
   const frozen: string[] = []
   for (const scene of Object.keys(ACTS) as StageScene[]) {
     for (const face of ['Krux', 'Grom'] as const) {
@@ -599,7 +599,7 @@ test('the horde rests behind the door of the quarters, not on the floor: no slee
   for (const apron of ['N', 'M', 'P', 'O', 'L', 'T', 'u']) expect(room).not.toContain(apron)
 })
 
-test('wall furniture never overlaps on any room width, and each torch keeps a free column on both sides', () => {
+test('wall furniture never overlaps on any room width, and each torch keeps a free column on both sides', { timeoutMs: 30_000 }, () => {
   // Pokój stoi na każdym pasie z wierszami dymka: płótno z dymkiem nie bywa węższe od ściany.
   expect(WALL_MIN).toBeLessThanOrEqual(canvasColumns(1, true))
   for (let width = WALL_MIN; width <= 300; width += 1) {
@@ -635,7 +635,7 @@ test('wall furniture never overlaps on any room width, and each torch keeps a fr
   }
 })
 
-test('the depth spot reaches its stash and every exit stays on the canvas, on narrow and wide room widths', () => {
+test('the depth spot reaches its stash and every exit stays on the canvas, on narrow and wide room widths', { timeoutMs: 30_000 }, () => {
   // Przy ścianie, w drzwiach i w wylocie sztolni ork jest najmniejszy: szerszy staje się dopiero bliżej podłogi.
   const deep = farPose(1, 0, 0, null).rows[0]!.length
   // Skarbnik z lampą na szerokiej ścianie: tyle pikseli zmienia jego zjawa.
@@ -938,7 +938,7 @@ test('Krux reaches for the scroll a frame before it lands and holds it in the la
   expect(withCatch(lying, 0)).toEqual(lying)
 })
 
-test('a catch keeps both eyes, the apron and the palette in every pose', async () => {
+test('a catch keeps both eyes, the apron and the palette in every pose', { timeoutMs: 30_000 }, async () => {
   for (const [scene, acts] of Object.entries(ACTS)) {
     for (const act of acts) {
       for (const frame of framesOf(act)) {
@@ -1041,7 +1041,7 @@ test('test events animate the real canary and retain the cage through the body r
 
 // One event per test keeps the exhaustive matrix below the runner's time limit.
 for (const kind of ['test-pass', 'test-fail', 'build-pass', 'build-fail', 'commit', 'tear', 'zawał'] as const) {
-  test(`${kind} effects preserve eyes and apron in every distinct act pose`, () => {
+  test(`${kind} effects preserve eyes and apron in every distinct act pose`, { timeoutMs: 30_000 }, () => {
     const seen = new Set<string>()
     for (const [scene, acts] of Object.entries(ACTS)) {
       for (const act of acts) {

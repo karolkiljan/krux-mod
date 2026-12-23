@@ -11,9 +11,6 @@ export const ORCA_SCENE_VERSION = 1
 // Katalog plików sceny pod katalogiem domowym; jeden plik na sesję Claude Code.
 export const ORCA_SCENE_DIR = '.claude/krux-mod/orca'
 
-// Zmiany tych atomów zmieniają scenę: tylko po nich most liczy plik od nowa.
-export const ORCA_SCENE_KEYS = ['modes', 'activity', 'strikes', 'sessionStrikes', 'still', 'lore', 'mood', 'crew', 'waiting', 'board'] as const
-
 // Tyle ms po ostatnim zapisie stanu most zapisuje plik: kilka zapisów jednego zdarzenia daje jeden.
 export const ORCA_SCENE_DEBOUNCE = 120
 

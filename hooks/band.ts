@@ -92,7 +92,7 @@ export function bandPlan(input: BandInput): BandPlan {
   ]
   // Krok kumpla, którego już nie ma na scenie, nie wisi nad nikim.
   const gone = input.held !== null && input.held.key !== 'krux' && !members.some(member => member.agentId === input.held!.key)
-  const said = bubbleFor({ now: input.now, held: gone ? null : input.held, working, activity: input.activity, moods: input.moods, seed: input.total })
+  const said = bubbleFor({ held: gone ? null : input.held, working, activity: input.activity, moods: input.moods, seed: input.total })
   const speaker = said === null ? undefined : orcs.find(orc => orc.key === said.key)
   // Wysokość pasa zależy tylko od miejsca, nie od tego, czy ktoś mówi.
   const tall = input.hasClient && input.rows >= TALL_ROWS + 1 && room >= canvasColumns(slots, true)

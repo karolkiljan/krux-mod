@@ -1,4 +1,4 @@
-import { STAND, at, draw, line, pingPong, pusher, stander, stroll } from '../stage'
+import { at, draw, line, pingPong, pusher, stander, stroll } from '../stage'
 import type { Act, Frame, Layer, Point } from '../stage'
 
 // Odpowiedź: pióro zapisuje runy, siekiera usuwa zbędne litery, dłonie zwijają zwój.

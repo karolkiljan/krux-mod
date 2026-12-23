@@ -1,4 +1,4 @@
-import { STAND, at, croucher, draw, head, line, noise, pingPong, stander, walker } from '../stage'
+import { at, croucher, draw, head, line, noise, pingPong, stander, walker } from '../stage'
 import type { Act, Frame, Layer, Look } from '../stage'
 
 // Rozglądanie się za plikami: ork czai się w krzaku, patrzy przez lunetę i obchodzi teren z włócznią.

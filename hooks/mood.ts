@@ -1,6 +1,6 @@
 // Humory hordy i dymki nad orkami. Czyste funkcje: stan trzyma register.ts.
-// Dymek podaje tylko fakty z sesji; kumpel mówi, gdy był wysłany albo
-// komentuje zdarzenie z kroniki, nigdy z powietrza.
+// Dymek wisi tylko w trakcie roboty i mówi, co kto robi: krok wysłanego kumpla albo myśl
+// Kruxa. Po robocie orkowie milczą: wynik widać po minach i ruchu.
 
 import type { KruxActivity, KruxBubble, KruxEvent, KruxLore, KruxMate, KruxMood, KruxMoods } from '../types'
 import { MATES, ROSTER } from './roster'
@@ -8,33 +8,12 @@ import { pick } from './voice'
 
 export const FADE_TOOLS = 8
 
+// Tyle żyje znak zdarzenia dla płótna (reakcja orka, zwój kumpla).
 export const EVENT_HOLD_MS = 4000
 
 export const CALM: KruxMoods = {
   faces: Object.fromEntries(['Krux', ...MATES].map(face => [face, 'calm'])) as KruxMoods['faces'],
   fade: 0,
-}
-
-// Kto z hordy komentuje zdarzenie, gdy stoi na scenie: każde zdarzenie ma kumpla
-// z pasującym fachem. Ochra zdarzenia nie ma, mówi o własnej robocie na scenie.
-export const EVENT_SPEAKER: Record<KruxEvent, KruxMate> = {
-  'test-fail': 'Młot',
-  'test-pass': 'Młot',
-  'build-fail': 'Grom',
-  'build-pass': 'Grom',
-  commit: 'Piryt',
-  tear: 'Lont',
-  zawał: 'Niuch',
-}
-
-// Nowe zdarzenie między dwoma stanami kroniki; edycja czy odczyt to nie zdarzenie.
-export function eventOf(before: KruxLore, after: KruxLore): KruxEvent | null {
-  if (after.testRuns > before.testRuns) return after.last
-  if (after.builds > before.builds) return after.last
-  if (after.commits > before.commits) return 'commit'
-  if (after.tears > before.tears) return 'tear'
-  if (after !== before && after.last === 'zawał' && after.edits === before.edits) return 'zawał'
-  return null
 }
 
 export function moodsAfter(event: KruxEvent, lore: KruxLore): KruxMoods {
@@ -86,7 +65,7 @@ export function moodsTick(moods: KruxMoods): KruxMoods {
 // Kumpel z typu subagenta (`krux-mod:niuch`): typ wybiera definicję z `agents/`,
 // więc mówi pewniej niż imię w opisie. Inny typ to `null`, wtedy szukamy imienia.
 export function mateOfType(type: string | undefined): KruxMate | null {
-  return MATES.find(mate => type === `krux-mod:${ROSTER[mate].agent}`) ?? null
+  return MATES.find(mate => ROSTER[mate].agent !== undefined && type === `krux-mod:${ROSTER[mate].agent}`) ?? null
 }
 
 // Pierwsze imię z hordy w opisie, potem w prompcie zadania.
@@ -100,83 +79,6 @@ export function mateIn(...texts: string[]): KruxMate | null {
     if (best) return best.mate
   }
   return null
-}
-
-// Liczby przy bezokoliczniku albo w etykiecie: „2 na 2 padać”, „smrodów po
-// drodze: 1”. Tak nie trzeba odmiany, której „padło” i „po 1 smrodach” nie miały.
-// `failure` to `failures[0]` z bieżącego przebiegu, nigdy zgadywana nazwa. Z nazwą
-// otwarcie ma najwyżej 6 komórek: „Padły: ” i 24 znaki nazwy z kropką mieszczą się
-// wtedy w `BUBBLE_TEXT`; przy pełnym otwarciu dymek ucinał nazwę do kilku liter.
-export function eventLine(event: KruxEvent, lore: KruxLore, seed: number, failure?: string): string {
-  switch (event) {
-    case 'test-fail': {
-      if (!failure) return pick([`Smród! ${lore.testFails} na ${lore.testRuns} padać.`, 'Czerwono. Robak gryźć.', 'Test padać. Kilof w dłoń!'], seed)
-      const chars = Array.from(failure)
-      const name = chars.length > 24 ? `${chars.slice(0, 23).join('')}…` : failure
-      return `${pick(['Smród!', 'Robak!', 'Grr!'], seed)} Padły: ${name}${name.endsWith('…') ? '' : '.'}`
-    }
-    case 'test-pass':
-      return lore.testFails > 0
-        ? pick([`Zielono! Smrodów po drodze: ${lore.testFails}.`, 'Robak wynocha!', 'Stal trzymać. Hej!'], seed)
-        : pick(['Zielono za pierwszym!', 'Stal od razu dobra.', 'Czysto. Ani smrodu.'], seed)
-    case 'build-fail':
-      return pick([`Piec pluć! ${lore.buildFails} na ${lore.builds} padać.`, 'Krzywa stal. Do pieca!', 'Hartowanie padać. Grr.'], seed)
-    case 'build-pass':
-      return lore.buildFails > 0
-        ? pick(['Stal wreszcie prosta!', 'Piec przyjąć stal. Hej!', 'Hartowanie czyste.'], seed)
-        : pick(['Stal zahartowana.', 'Piec przyjąć stal.', 'Czysto w piecu.'], seed)
-    case 'commit':
-      return pick([`Pieczęć nr ${lore.commits}.`, 'Zapieczętować w skale.', 'Commit leżeć w sztolni.'], seed)
-    case 'tear':
-      return pick(['Gruz wynocha!', 'Lont syczeć. Czysto.', 'Rozbiórka skończona.'], seed)
-    case 'zawał':
-      return pick(['Zawał! Komenda paść.', 'Strop pękać. Ostrożnie.', 'Kamień spaść. Sprawdzić.'], seed)
-  }
-}
-
-// Odszczekanie pary na wtręt kumpla, z jej strony sporu z `ROSTER`. Sam tekst na
-// ekranie, bez faktów spoza zdarzenia: para nie przypisuje sobie roboty.
-const SPAR_LINES: Record<KruxEvent, readonly string[]> = {
-  'test-fail': ['Trop czuć. Dowód?', 'Nos mówić: tam robak.'],
-  'test-pass': ['Nos znać to wcześniej.', 'Trop był dobry.'],
-  'build-fail': ['Rysę widać z daleka.', 'Znowu skaza. Grr.'],
-  'build-pass': ['Rysy brak. Na razie.', 'Skaza się schować.'],
-  commit: ['Przekuć od nowa!', 'Stal za zimna!'],
-  tear: ['Krawędź cała? Patrzeć.', 'Brzeg krzywy. Gruz!'],
-  zawał: ['Dowód? Liczyć znowu.', 'Rachunek kłamać.'],
-}
-
-export const SPAR_EVENTS = Object.keys(SPAR_LINES) as KruxEvent[]
-
-export function sparLine(event: KruxEvent, seed: number): string {
-  return pick(SPAR_LINES[event], seed >> 1)
-}
-
-// Riposta mówcy wtrętu na odszczekanie pary: kumpel fachu zdarzenia (`EVENT_SPEAKER`) broni
-// swojej strony sporu. Też bez faktów spoza zdarzenia, a z przedrostkiem „z chodnika” mieści się
-// w dymku, więc najwyżej 22 znaki.
-const RIPOSTE_LINES: Record<KruxEvent, readonly string[]> = {
-  'test-fail': ['Nos węszyć. Ja liczyć.', 'Kanarek nie kłamać.'],
-  'test-pass': ['Znać to nie liczyć.', 'Trop to nie próba.'],
-  'build-fail': ['Rysa? Przekuć i tyle.', 'Mniej gadać, kuć!'],
-  'build-pass': ['Szukać rysy do rana?', 'Stal trzymać. Patrz.'],
-  commit: ['Pieczęć zostać.', 'Najpierw szukać rysy.'],
-  tear: ['Mierzone trzy razy.', 'Brzeg cały. Patrz.'],
-  zawał: ['Nos nie kłamać.', 'Ślad świeży. Iść tam.'],
-}
-
-export function riposteLine(event: KruxEvent, seed: number): string {
-  return pick(RIPOSTE_LINES[event], seed >> 2)
-}
-
-// Słowo Kruxa do kumpla po wyniku jego własnej roboty, gdy pary nie ma na scenie.
-const KRUX_ANSWERS: Record<'good' | 'bad', readonly string[]> = {
-  good: ['Dobra stal. Hej!', 'Krux widzieć. Tak kuć!', 'Hej! Tak trzymać.'],
-  bad: ['Spokojnie. Szukać dalej.', 'Robak nie uciec.', 'Grr. Kilof w dłoń.'],
-}
-
-export function kruxAnswer(event: KruxEvent, seed: number): string {
-  return pick(KRUX_ANSWERS[GRUMPY_EVENTS.has(event) ? 'bad' : 'good'], seed >> 1)
 }
 
 // Krok wysłanego kumpla: opis narzędzia bez „Krux” na początku.
@@ -221,15 +123,7 @@ function workThought(doing: KruxActivity | null, mood: KruxMood, seed: number): 
   return flavor(pick(pool[scene], seed), mood)
 }
 
-// Spoczynek bez liczb: uderzenia stoją w podpisie obok.
-function restLine(mood: KruxMood, seed: number): string {
-  if (mood === 'grumpy') return pick(['Grr. Robak dalej siedzieć?', 'Grr. Smród jeszcze czuć.', 'Kilof czekać obok.'], seed)
-  if (mood === 'proud') return pick(['Dobra robota była. Hej!', 'Stal kuta. Hej!', 'Krux zadowolony.'], seed)
-  return pick(['Palenisko tlić.', 'Kowadło stygnąć.', 'Morra mówić, co kopać.'], seed)
-}
-
 export type BubbleInput = {
-  now: number
   held: KruxBubble | null
   working: boolean
   activity: KruxActivity | null
@@ -237,13 +131,11 @@ export type BubbleInput = {
   seed: number
 }
 
-// Kolejność: trzymany wtręt po zdarzeniu, krok kumpla (także gdy Krux odpoczywa,
-// a agent w tle dalej kuje), myśl Kruxa, spoczynek.
+// Krok kumpla (także gdy Krux odpoczywa, a agent w tle dalej kuje), potem myśl Kruxa o tym, co
+// właśnie robi. W spoczynku cisza.
 export function bubbleFor(input: BubbleInput): KruxBubble | null {
-  const { held } = input
-  if (held?.kind === 'event' && held.until > input.now) return held
-  if (held?.kind === 'step') return held
-  const mood = input.moods.faces.Krux
-  const text = input.working ? workThought(input.activity, mood, input.seed) : restLine(mood, input.seed)
+  // Stan sesji sprzed 0.28.0 mógł tu trzymać wtręt po zdarzeniu: już go nikt nie rysuje.
+  if (input.held?.kind === 'step') return input.held
+  const text = input.working ? workThought(input.activity, input.moods.faces.Krux, input.seed) : null
   return text === null ? null : { kind: 'thought', key: 'krux', speaker: 'Krux', text }
 }

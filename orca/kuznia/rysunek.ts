@@ -5,9 +5,9 @@ import { backdropValues } from '../../hooks/backdrop.ts'
 import { bandPlan } from '../../hooks/band.ts'
 import type { BandInput } from '../../hooks/band.ts'
 import Forge from '../../hooks/forge.ts'
-import Mine, { MINE_MIN_ROWS } from '../../hooks/mine.ts'
+import Mine from '../../hooks/mine.ts'
 import { CALM } from '../../hooks/mood.ts'
-import { ANNEX_MIN } from '../../hooks/sprites.ts'
+import { ANNEX_MIN, ROOM_ROWS } from '../../hooks/sprites.ts'
 import { drawHeadless, headless, svgOf } from '../../hooks/vector.ts'
 import type { Headless } from '../../hooks/vector.ts'
 import type { Kuznia } from '../protocol.ts'
@@ -70,7 +70,7 @@ export function klatka(canvases: Plotna, view: Kuznia, now: number, width: numbe
   const band = plan.stage === null ? '' : svgOf(drawHeadless(Forge, plan.stage.props, canvases.forge), CELL).source
   const values = view.scene?.backdrop ?? backdropValues({ working: input.working, red: input.red === true, mood: input.moods.faces.Krux })
   const rows = Math.floor(mineHeight / (CELL * 2))
-  const mine = columns < ANNEX_MIN || rows < MINE_MIN_ROWS ? '' : svgOf(drawHeadless(Mine, { ...values, columns, rows, still: input.still }, canvases.mine), CELL).source
+  const mine = columns < ANNEX_MIN || rows < ROOM_ROWS / 2 ? '' : svgOf(drawHeadless(Mine, { ...values, columns, rows, still: input.still }, canvases.mine), CELL).source
   const root = view.scene?.root.split('/').filter(Boolean).at(-1)
   const source = view.scene === null ? 'Bez sceny z moda Krux: kuźnia czuje tylko pracę agenta.' : `Scena z sesji: ${root ?? view.scene.root}`
   return { verb: plan.verb, target: plan.target, tally: plan.tally, band, mine, source }
