@@ -57,8 +57,9 @@ def close_child(pid: int, fd: int) -> None:
     def send(sig: int) -> None:
         try:
             os.killpg(pid, sig)
-        except ProcessLookupError:
-            # The child may not have finished establishing its group yet.
+        except (ProcessLookupError, PermissionError):
+            # The child may not have finished establishing its group yet. On macOS a group
+            # of zombies answers EPERM: the closed pty has already hung the child up.
             try:
                 os.kill(pid, sig)
             except ProcessLookupError:
@@ -74,7 +75,7 @@ def close_child(pid: int, fd: int) -> None:
                 while time.monotonic() < end:
                     try:
                         os.killpg(pid, 0)
-                    except ProcessLookupError:
+                    except (ProcessLookupError, PermissionError):
                         break
                     time.sleep(0.02)
             finally:
