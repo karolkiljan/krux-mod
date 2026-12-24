@@ -228,6 +228,34 @@ for (const [name, steps, exit, interrupt] of [
   })
 }
 
+test('tui shot starts claude without Remote Control and removes its wrapper', t => {
+  if (process.platform === 'win32') { t.skip('tui-shot requires POSIX pty'); return }
+  const python = fs.existsSync('.venv/bin/python') ? path.resolve('.venv/bin/python') : 'python3'
+  const available = spawnSync(python, ['-c', 'import pyte'], { encoding: 'utf8', timeout: 5000 })
+  if (available.error || available.status !== 0) { t.skip('tui-shot requires Python with pyte'); return }
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'krux-tui-claude-test-'))
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }))
+  // Spacja w ścieżce pilnuje cytowania w nakładce.
+  const bin = path.join(scratch, 'fake bin')
+  const temp = path.join(scratch, 'tmp')
+  const seen = path.join(scratch, 'args')
+  fs.mkdirSync(bin)
+  fs.mkdirSync(temp)
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$KRUX_TEST_ARGS"\necho READY\nexec sleep 30\n', { mode: 0o755 })
+  const run = spawnSync(python, [path.resolve('scripts/tui-shot.py'), '--cmd', "claude --model haiku 'two words'", 'until:READY:5'], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TMPDIR: temp, KRUX_TEST_ARGS: seen },
+  })
+  assert.ifError(run.error)
+  assert.equal(run.status, 0, run.stdout + run.stderr)
+  const [flag, settings, ...rest] = fs.readFileSync(seen, 'utf8').trimEnd().split('\n')
+  assert.equal(flag, '--settings')
+  assert.deepEqual(JSON.parse(settings), { remoteControlAtStartup: false })
+  assert.deepEqual(rest, ['--model', 'haiku', 'two words'], 'the original arguments must pass through unchanged')
+  assert.deepEqual(fs.readdirSync(temp), [], 'the temporary wrapper must be removed')
+})
+
 const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const AGENTS = Object.entries(ROSTER).filter(([, mate]) => mate.agent !== undefined)
 
