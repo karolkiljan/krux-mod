@@ -12,6 +12,9 @@ Ten skrypt odpala `claude` w pseudoterminalu, gra kroki i wypisuje ekran tekstem
 Kroki: `wait:S`, `type:tekst`, `key:enter|esc|tab|up|down|ctrl-c`,
 `until:regex:S` (czeka, aż ekran pasuje), `shot` (tekst ekranu),
 `fg:regex` (kolory znaków w liniach, które pasują). Nieudane `until` kończy kodem 1.
+
+`claude` z `--cmd` startuje bez Remote Control, żeby próby nie zostawiały wpisów
+w pasku aplikacji Claude. Własne `--settings` w `--cmd` może to nadpisać.
 """
 
 import argparse
@@ -20,15 +23,30 @@ import os
 import pty
 import re
 import select
+import shlex
+import shutil
 import signal
 import struct
 import sys
+import tempfile
 import termios
 import time
 
 import pyte
 
 KEYS = {'enter': '\r', 'esc': '\x1b', 'tab': '\t', 'up': '\x1b[A', 'down': '\x1b[B', 'ctrl-c': '\x03'}
+
+
+def quiet_claude(directory: str) -> None:
+    # `--cmd` to dowolna linia powłoki, więc flagę dokłada nakładka na `claude` w PATH.
+    real = shutil.which('claude')
+    if real is None:
+        return
+    wrapper = os.path.join(directory, 'claude')
+    settings = shlex.quote('{"remoteControlAtStartup":false}')
+    with open(wrapper, 'w', encoding='utf-8') as file:
+        file.write(f'#!/bin/sh\nexec {shlex.quote(real)} --settings {settings} "$@"\n')
+    os.chmod(wrapper, 0o755)
 
 
 def close_child(pid: int, fd: int) -> None:
@@ -75,6 +93,12 @@ def close_child(pid: int, fd: int) -> None:
 
 
 def main() -> int:
+    with tempfile.TemporaryDirectory(prefix='krux-tui-shot-') as directory:
+        quiet_claude(directory)
+        return run(directory)
+
+
+def run(bin_dir: str) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--cols', type=int, default=160)
     parser.add_argument('--rows', type=int, default=45)
@@ -87,6 +111,7 @@ def main() -> int:
     pid, fd = pty.fork()
     if pid == 0:
         os.environ.update(TERM='xterm-256color', COLORTERM='truecolor', LINES=str(args.rows), COLUMNS=str(args.cols))
+        os.environ['PATH'] = bin_dir + os.pathsep + os.environ.get('PATH', os.defpath)
         os.execvp('/bin/sh', ['/bin/sh', '-c', args.cmd])
 
     def terminated(signum: int, _frame: object) -> None:
