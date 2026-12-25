@@ -2206,12 +2206,19 @@ test('in Ghostty the fine Krux leaves the forge before the one on the ladders sh
   expect(await where()).toEqual({ forge: true, shaft: false })
   await band.redraw({ ...BAND.props, isWorking: false })
   await under.redraw({ ...SHAFT.props, isWorking: false })
+  // Po wyjściu Kruxa z kwater potrafi wyjść na obchód kumpel, też zielony. Dlatego liczy się pusta
+  // kuźnia: sam Krux do niej nie wróci, póki pas nie ma go w planie.
+  let emptied = false
   for (let i = 0; i < WAY_FRAMES + 260; i += 1) {
     for (const ui of [band, under]) await ui.advance(FRAME_MS)
     await clock.advance(FRAME_MS)
-    if (i % 4 === 0) expect([i, await where()]).not.toEqual([i, { forge: true, shaft: true }])
+    if (i % 2 === 1) continue
+    const seen = await where()
+    emptied ||= !seen.forge
+    expect([i, emptied, seen.shaft]).not.toEqual([i, false, true])
   }
-  expect(await where()).toEqual({ forge: false, shaft: true })
+  expect((await where()).shaft).toBe(true)
+  expect(((await band.find({ key: 'forge' }))!.props.props as ForgeProps).orcs).toEqual([])
   await under.redraw({ ...SHAFT.props, isWorking: true })
   expect((await where()).shaft).toBe(false)
 })
