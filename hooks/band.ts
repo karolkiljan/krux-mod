@@ -26,7 +26,7 @@ export const STAGE_MAX = 120
 // Płótno z pokojem: 3 wiersze ściany pod dymek i 3 wiersze podłogi. Niskie: sama scena.
 const TALL_ROWS = 6
 // Pokój w drobnych znakach (`fine-scene.ts`) ma wiersz więcej na wyższego orka.
-const FINE_EXTRA = 1
+export const FINE_EXTRA = 1
 const LOW_ROWS = 3
 
 export type BandInput = {

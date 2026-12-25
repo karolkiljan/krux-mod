@@ -4,7 +4,7 @@ import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElem
 import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
-import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
+import { CAPTION_COLUMNS, CAPTION_GAP, FINE_EXTRA, bandPlan } from './band'
 import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
@@ -15,9 +15,11 @@ import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moo
 import { MORRA_COLOR } from './palette'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
-import { drawsOctants } from './terminal'
+import type { ShaftProps } from './shaft'
+import { SHAFT_MAX_COLUMNS, SHAFT_MIN } from './shaft'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps } from './spacer'
+import { drawsOctants } from './terminal'
 import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
@@ -76,7 +78,7 @@ const DESK_STALE = 14
 // Tura od tylu milisekund kończy się powiadomieniem albo toastem.
 const LONG_TURN_MS = 300_000
 // Dół okna terminala bez kopalni: kreska i pas (6 wierszy), pole wpisywania, stopka. Bez pasa
-// zostają samo pole i stopka.
+// zostają samo pole i stopka. Drobny pas jest wyższy o `FINE_EXTRA`.
 const FOOT_WITH_BAND = 14
 const FOOT_BARE = 7
 // Tryb `czat`: okienko zostawia wolną co szóstą kolumnę okna po stronie drugiego mówcy. Głowa Kruxa
@@ -121,6 +123,10 @@ const calmSurfaces = new Set<string>()
 // Powierzchnie, na których Krux jest w kuźni: tak mówi jej płótno. Na rozmowie staje dopiero, gdy go
 // tam nie ma, bo dwóch naraz nie ma.
 const inForge = new Set<string>()
+// Powierzchnie, na których stoi szyb (`shaft.ts`): Krux na spacerze chodzi wtedy po nim, a nie po dole
+// rozmowy. Czy silnik rysuje tę warstwę, wie tylko płótno, więc samo mówi, że stoi, w każdej turze od
+// nowa: gdy silnik zdejmie ją po cichu, Krux wraca na dół rozmowy, zamiast zniknąć.
+const shafts = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
@@ -577,6 +583,14 @@ function markForge($: EngineInterface, surface: string, now: KruxModes, data: un
   if (!isIn && now.spacer) $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
+// Szyb stanął albo zniknął: Krux na spacerze zmienia miejsce, więc rysują się oba płótna.
+function markShaft($: EngineInterface, surface: string, isUp: boolean): void {
+  if (isUp === shafts.has(surface)) return
+  if (isUp) shafts.add(surface)
+  else shafts.delete(surface)
+  $.clock.after(0, () => $.ui.invalidate('ui.render'))
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await loadSession($)
@@ -682,6 +696,7 @@ export const register: Register = on => {
     if (!isEventful && (await read($, moods)).fade > 0) await update($, moods, () => CALM)
     isEventful = false
     turns += 1
+    shafts.clear()
     underway.delete(undefined)
     await update($, working, () => true)
     await update($, strikes, () => 0)
@@ -778,7 +793,7 @@ export const register: Register = on => {
     faulted.add(e.module.replace(/^.*\//u, ''))
     $.ui.log(`płótno ${e.module} (${e.phase}): ${e.reason}`, { to: 'debug' })
     // Silnik odświeża tylko miejsce awarii, a Krux ze spaceru ma wrócić do kuźni w pasie.
-    if (e.module.endsWith('spacer.ts')) $.ui.invalidate('ui.render')
+    if (/(?:spacer|shaft)\.ts$/u.test(e.module)) $.ui.invalidate('ui.render')
     return next(e)
   })
 
@@ -788,6 +803,7 @@ export const register: Register = on => {
   on('ui.message', async ($, e, next) => {
     const { surface } = e
     if (e.component === 'AbovePrompt' && e.element === 'forge') markForge($, surface, await read($, modes), e.data)
+    if (e.component === 'Underlay' && e.module.endsWith('shaft.ts')) markShaft($, surface, true)
     if (e.component === 'BesidePrompt' && e.element === 'spacer') {
       const isReduced = (e.data as { isMotionReduced?: unknown } | null)?.isMotionReduced === true
       if (isReduced !== calmSurfaces.has(surface)) {
@@ -990,24 +1006,40 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
     if (!('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || !(await canStroll($, e, now, isWorking))) return next(e)
-    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, waits: inForge.has(e.surface) }
+    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, waits: inForge.has(e.surface) || shafts.has(e.surface) }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
     return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
   })
 
-  // Kopalnia pod terminalem: ten sam tryb i te same liczby co tło Desktopu. Silnik pokazuje ją tylko
-  // na pełnym ekranie i tylko w pustych komórkach, więc tekstu nie zasłania.
+  // Warstwa pod terminalem: silnik pokazuje ją tylko na pełnym ekranie i tylko w pustych komórkach, więc
+  // tekstu nie zasłania. Leży w niej kopalnia, ten sam tryb i te same liczby co tło Desktopu, a na niej
+  // szyb: w trybach `spacer` i `czat` stoi w wolnym pasie obok odpowiedzi. `viewport` to szerokość
+  // rozmowy, bez panelu obok.
   on('ui.render', { component: 'Underlay' }, async ($, e, next) => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
-    if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const { isStill } = await strollOn($, e, now, e.props.isWorking)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
-    const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
+    if (!('Client' in table)) return next(e)
+    const { isStill, isOut } = await strollOn($, e, now, e.props.isWorking)
+    const withBand = FOOT_WITH_BAND + ((await isFine($)) ? FINE_EXTRA : 0)
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? withBand : FOOT_BARE
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
-    if (height < 1) return next(e)
-    const props = { ...(await mineValues($)), columns: e.props.columns, rows: e.props.rows, foot, light: await read($, light), still: isStill || !now.animacje }
-    return table.Client({ key: 'underlay', module: './underlay.ts', props, width, height })
+    const talk = e.viewport?.columns ?? e.props.columns
+    const lane = Math.min(SHAFT_MAX_COLUMNS, chatGap(talk))
+    // Zawsze z miejscem na pas: przy `kowal off` pas staje i znika co turę, a pomosty mają stać.
+    const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - withBand)
+    const hasShaft = now.persona && now.animacje && now.spacer && now.czat && lane >= SHAFT_MIN.columns && tall >= SHAFT_MIN.rows && !faulted.has('shaft.ts')
+    if (!hasShaft) markShaft($, e.surface, false)
+    const layers: RenderElement[] = []
+    if (now.tlo && height >= 1 && !faulted.has('underlay.ts')) {
+      const props = { ...(await mineValues($)), columns: e.props.columns, rows: e.props.rows, foot, light: await read($, light), still: isStill || !now.animacje }
+      layers.push(table.Client({ key: 'underlay', module: './underlay.ts', props, width: Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns), height }))
+    }
+    if (hasShaft) {
+      const props: ShaftProps = { columns: lane, rows: tall, mood: (await read($, moods)).faces.Krux, light: await read($, light), outing: turns, waits: !isOut || inForge.has(e.surface) || !shafts.has(e.surface) }
+      const art = table.Client({ key: `shaft-${lane}x${tall}`, module: './shaft.ts', props, width: lane, height: tall })
+      layers.push(table.Box({ position: 'absolute', top: e.props.rows - withBand - tall, left: talk - lane, children: [art] }))
+    }
+    return layers.length === 0 ? next(e) : layers.length === 1 ? layers[0]! : table.Box({ children: layers })
   })
 
   // Kopalnia obok rozmowy: te same liczby co tło Desktopu. Terminal rysuje ją płótnem, Desktop
