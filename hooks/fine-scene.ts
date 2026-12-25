@@ -52,7 +52,7 @@ function stick(scene: readonly string[], rows: readonly string[], x: number, bot
 const FAR_HEADS: readonly Frame[] = [
   ['....1111....', '..gg1111gg..', '.gggggggggg.', 'gggggggggggg', 'ggrrggggrrgg', 'ggrrggggrrgg', 'gggggggggggg', '..ggtggtgg..'],
   ['..1111..', '.gg11gg.', 'gggggggg', 'gggggggg', 'ggrggrgg', 'ggrggrgg', 'gggggggg', '.gggggg.'],
-  ['gggggg', 'gggggg', 'grggrg', 'gggggg'],
+  ['gg11gg', 'gggggg', 'grggrg', 'gggggg'],
 ]
 const FAR_BODIES: readonly (readonly [Frame, Frame])[] = [
   [['.gbbbbbbbbg.', 'ggbbbbbbbbgg', 'ggbbbbbbbbgg', '..22....22..'], ['.gbbbbbbbbg.', 'ggbbbbbbbbgg', 'ggbbbbbbbbgg', '....2222....']],
