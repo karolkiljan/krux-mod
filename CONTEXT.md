@@ -135,3 +135,7 @@ _Avoid_: patrol
 **Skarbnik**:
 Duch kopalni ze śląskiej legendy: staje z lampą w otworze sztolni, gdy robota zazieleni się po padłych.
 _Avoid_: easter egg
+
+**Drobny rysunek**:
+Kuźnia w znakach 2 × 4 piksele (oktanty): ten sam Krux i te same ruchy, tylko więcej szczegółów i wiersz wyżej. Tylko w terminalu, który sam te znaki rysuje.
+_Avoid_: HD, wersja C

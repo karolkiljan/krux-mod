@@ -372,10 +372,12 @@ export function sliceRuns(runs: readonly Run[], from: number, to: number): Run[]
   const out: Run[] = []
   let at = 0
   for (const run of runs) {
+    // Kolumny, nie jednostki UTF-16: drobne znaki pasa stoją poza BMP.
+    const cells = [...run.text]
     const start = Math.max(from - at, 0)
-    const end = Math.min(to - at, run.text.length)
-    if (start < end) out.push({ ...run, text: run.text.slice(start, end) })
-    at += run.text.length
+    const end = Math.min(to - at, cells.length)
+    if (start < end) out.push({ ...run, text: cells.slice(start, end).join('') })
+    at += cells.length
   }
   return out
 }

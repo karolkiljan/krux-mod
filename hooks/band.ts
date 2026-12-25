@@ -25,6 +25,8 @@ export const STAGE_MAX = 120
 
 // Płótno z pokojem: 3 wiersze ściany pod dymek i 3 wiersze podłogi. Niskie: sama scena.
 const TALL_ROWS = 6
+// Pokój w drobnych znakach (`fine-scene.ts`) ma wiersz więcej na wyższego orka.
+export const FINE_EXTRA = 1
 const LOW_ROWS = 3
 
 export type BandInput = {
@@ -44,6 +46,8 @@ export type BandInput = {
   away?: boolean
   // Ograniczony ruch w ustawieniach.
   still: boolean
+  // Terminal sam rysuje oktanty (`terminal.ts`).
+  fine?: boolean
   now: number
   columns: number
   rows: number
@@ -118,7 +122,9 @@ export function bandPlan(input: BandInput): BandPlan {
   const speaker = said === null ? undefined : orcs.find(orc => orc.key === said.key)
   // Wysokość pasa zależy tylko od miejsca, nie od tego, czy ktoś mówi.
   const tall = input.hasClient && input.rows >= TALL_ROWS + 1 && room >= canvasColumns(slots, true)
-  const height = tall ? TALL_ROWS : input.rows >= LOW_ROWS && fit >= 1 ? LOW_ROWS : 0
+  // Bez wiersza zapasu na kreskę i podpis zostaje dawny rysunek: rozmiar pasa ważniejszy od szczegółów.
+  const fine = tall && input.fine === true && input.rows >= TALL_ROWS + FINE_EXTRA + (isAbove ? 2 : 1)
+  const height = tall ? TALL_ROWS + (fine ? FINE_EXTRA : 0) : input.rows >= LOW_ROWS && fit >= 1 ? LOW_ROWS : 0
   const inCanvas = tall && said !== null && speaker !== undefined
   const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : input.away === true ? strollVerb(input.total) : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
   const spoken = said === null ? '' : said.speaker === 'Krux' ? said.text : `${said.speaker === 'ork' ? 'Ork' : said.speaker}: ${said.text}`
@@ -144,6 +150,7 @@ export function bandPlan(input: BandInput): BandPlan {
     red: input.red === true,
     blessed: input.blessed === true,
     bubbleRows: tall,
+    ...(fine ? { fine } : {}),
     ...(annex > 0 ? { annex } : {}),
     orcs,
     bubble: inCanvas ? { key: speaker!.key, text: said!.text, speaker: said!.speaker } : null,

@@ -36,6 +36,7 @@ const ORIGIN = { kind: 'composer' as const }
 
 // Wszystko, co Claude Code odpowiedziałby modowi, z magazynem w Mapie.
 type Extras = {
+  env?: Record<string, string>
   onOpen?: (request: { id: string; rows?: number }) => void
   settings?: Record<string, unknown>
   plugins?: string[]
@@ -79,6 +80,7 @@ function engine(on: On, saved: Map<string, unknown>, extras: Extras = {}) {
     return { value: extras.paneWaits ? { isPlaced: false, reason: 'test' } : { isPlaced: true } }
   })
   on('session.start', () => ({ cwd: '/work' }))
+  on('env.get', ($, e) => ({ value: extras.env?.[e.name] }))
   const clock = mock.clock(on)
   let spawned = 0
   on('agent.spawn', () => {
@@ -319,6 +321,19 @@ test('while Claude works, the smith hammers above the prompt and names the tool'
   expect(await ui.find({ type: 'Text', text: 'app.ts' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /uderzeń/ })).toBeUndefined()
   expect(await ui.find({ key: 'forge' })).toBeDefined()
+})
+
+test('Ghostty gets the forge in fine signs, one row taller; Orca started from Ghostty and tmux keep the old one', async ($, on) => {
+  const extras: Extras = {}
+  engine(on, new Map(), extras)
+  const ghostty = { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' }
+  for (const [env, height] of [[ghostty, 7], [{ ...ghostty, ORCA_APP_VERSION: '1.4.320' }, 6], [{ TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.5' }, 6], [{}, 6]] as const) {
+    extras.env = env
+    await start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect([env, (await ui.find({ key: 'forge' }))?.props.height]).toEqual([env, height])
+    await ui.unmount()
+  }
 })
 
 test('the desktop draws no nameplates or reply rule: they count terminal cells; the band goes as Svg, not as Client', async ($, on) => {
@@ -2160,6 +2175,52 @@ test('one Krux at a time also with the shaft: forge, then ladders, and the botto
   expect([await isOnTalk(), await isInShaft()]).toEqual([false, false])
   await pass(WAY_FRAMES + 12)
   expect([await isOnTalk(), await isInShaft()]).toEqual([false, true])
+})
+
+// Drobny pas jest o wiersz wyższy, więc kopalnia i szyb kończą się o wiersz wyżej, a nie pod pasem.
+test('in Ghostty the mine and the shaft leave room for the taller band', async ($, on) => {
+  const extras: Extras = { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } }
+  engine(on, new Map(), extras)
+  await start($)
+  for (const mode of ['spacer on', 'czat on', 'tlo on']) await command($, mode)
+  const under = await $.ui.mount(SHAFT)
+  expect((await under.find({ key: 'underlay' }))!.props).toMatchObject({ height: 25, props: { foot: 15 } })
+  expect(await shaftIn(under)).toMatchObject({ left: 100, top: 0, rows: 25 })
+})
+
+test('in Ghostty the fine Krux leaves the forge before the one on the ladders shows up', async ($, on) => {
+  const extras: Extras = { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } }
+  const clock = engine(on, new Map(), extras)
+  await start($)
+  await command($, 'spacer on')
+  await command($, 'czat on')
+  const band = await $.ui.mount({ ...RESTING, props: { ...BAND.props, isWorking: true }, surface: 'terminal' })
+  const under = await $.ui.mount(SHAFT)
+  // Liczy się to, co narysowane: kolor skóry orka na jednym i na drugim płótnie.
+  const hasOrc = async (ui: Pick<Mounted, 'findAll'>, key: string) =>
+    (await ui.findAll({ type: 'Text', in: key })).some(({ props }) => props.color === PALETTE.g || props.backgroundColor === PALETTE.g)
+  const where = async () => ({ forge: await hasOrc(band, 'forge'), shaft: await hasOrc(under, (await shaftIn(under))!.key!) })
+  await band.advance(FRAME_MS)
+  await under.advance(FRAME_MS)
+  expect((await band.find({ key: 'forge' }))!.props.height).toBe(7)
+  expect(await where()).toEqual({ forge: true, shaft: false })
+  await band.redraw({ ...BAND.props, isWorking: false })
+  await under.redraw({ ...SHAFT.props, isWorking: false })
+  // Po wyjściu Kruxa z kwater potrafi wyjść na obchód kumpel, też zielony. Dlatego liczy się pusta
+  // kuźnia: sam Krux do niej nie wróci, póki pas nie ma go w planie.
+  let emptied = false
+  for (let i = 0; i < WAY_FRAMES + 260; i += 1) {
+    for (const ui of [band, under]) await ui.advance(FRAME_MS)
+    await clock.advance(FRAME_MS)
+    if (i % 2 === 1) continue
+    const seen = await where()
+    emptied ||= !seen.forge
+    expect([i, emptied, seen.shaft]).not.toEqual([i, false, true])
+  }
+  expect((await where()).shaft).toBe(true)
+  expect(((await band.find({ key: 'forge' }))!.props.props as ForgeProps).orcs).toEqual([])
+  await under.redraw({ ...SHAFT.props, isWorking: true })
+  expect((await where()).shaft).toBe(false)
 })
 
 test('where the engine draws no layer under the window, Krux strolls along the bottom of the talk', async ($, on) => {

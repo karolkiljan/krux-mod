@@ -4,7 +4,7 @@ import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElem
 import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
-import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
+import { CAPTION_COLUMNS, CAPTION_GAP, FINE_EXTRA, bandPlan } from './band'
 import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
@@ -19,6 +19,7 @@ import type { ShaftProps } from './shaft'
 import { SHAFT_MAX_COLUMNS, SHAFT_MIN } from './shaft'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps } from './spacer'
+import { drawsOctants } from './terminal'
 import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
@@ -77,7 +78,7 @@ const DESK_STALE = 14
 // Tura od tylu milisekund kończy się powiadomieniem albo toastem.
 const LONG_TURN_MS = 300_000
 // Dół okna terminala bez kopalni: kreska i pas (6 wierszy), pole wpisywania, stopka. Bez pasa
-// zostają samo pole i stopka.
+// zostają samo pole i stopka. Drobny pas jest wyższy o `FINE_EXTRA`.
 const FOOT_WITH_BAND = 14
 const FOOT_BARE = 7
 // Tryb `czat`: okienko zostawia wolną co szóstą kolumnę okna po stronie drugiego mówcy. Głowa Kruxa
@@ -466,9 +467,10 @@ let orcaFile: string | null | undefined
 let orcaWritten = ''
 let orcaTimer: Timer | null = null
 
-function orcaReset(): void {
+function hostReset(): void {
   orcaFile = undefined
   orcaWritten = ''
+  octants = undefined
 }
 
 async function orcaTarget($: EngineInterface): Promise<string | null> {
@@ -478,6 +480,14 @@ async function orcaTarget($: EngineInterface): Promise<string | null> {
     orcaFile = inOrca && home ? orcaSceneFile(home, await $.session.id()) : null
   }
   return orcaFile
+}
+
+// Czy terminal sam rysuje oktanty: pytamy raz na start sesji, nie przy każdym rysunku.
+let octants: boolean | undefined
+
+async function isFine($: EngineInterface): Promise<boolean> {
+  octants ??= drawsOctants({ program: await $.env.get('TERM_PROGRAM'), version: await $.env.get('TERM_PROGRAM_VERSION'), orca: await $.env.get('ORCA_APP_VERSION') })
+  return octants
 }
 
 async function orcaScene($: EngineInterface, ended: boolean): Promise<OrcaScene> {
@@ -600,7 +610,7 @@ export const register: Register = on => {
       $.ui.log(`nie zarejestrować /krux: ${String(error)}`)
     }
     $.clock.after(0, () => sweepStore($).catch(error => debug($, 'porządki w magazynie', error)))
-    orcaReset()
+    hostReset()
     orcaSoon($)
     return next(e)
   })
@@ -621,7 +631,7 @@ export const register: Register = on => {
   // /clear, /resume i /branch zerują $.state, a session.start już nie wraca.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     // Nowe id sesji: plik sceny liczy się od nowa, zanim `loadSession` ruszy atomy i zapis.
-    orcaReset()
+    hostReset()
     await loadSession($)
     orcaSoon($)
     return next(e)
@@ -937,6 +947,7 @@ export const register: Register = on => {
       waiting: (await read($, waiting)) > 0,
       away: isOut,
       still: isStill,
+      fine: !desk && await isFine($),
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,
@@ -1009,12 +1020,13 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     if (!('Client' in table)) return next(e)
     const { isStill, isOut } = await strollOn($, e, now, e.props.isWorking)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
+    const withBand = FOOT_WITH_BAND + ((await isFine($)) ? FINE_EXTRA : 0)
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? withBand : FOOT_BARE
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     const talk = e.viewport?.columns ?? e.props.columns
     const lane = Math.min(SHAFT_MAX_COLUMNS, chatGap(talk))
     // Zawsze z miejscem na pas: przy `kowal off` pas staje i znika co turę, a pomosty mają stać.
-    const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - FOOT_WITH_BAND)
+    const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - withBand)
     const hasShaft = now.persona && now.animacje && now.spacer && now.czat && lane >= SHAFT_MIN.columns && tall >= SHAFT_MIN.rows && !faulted.has('shaft.ts')
     if (!hasShaft) markShaft($, e.surface, false)
     const layers: RenderElement[] = []
@@ -1025,7 +1037,7 @@ export const register: Register = on => {
     if (hasShaft) {
       const props: ShaftProps = { columns: lane, rows: tall, mood: (await read($, moods)).faces.Krux, light: await read($, light), outing: turns, waits: !isOut || inForge.has(e.surface) || !shafts.has(e.surface) }
       const art = table.Client({ key: `shaft-${lane}x${tall}`, module: './shaft.ts', props, width: lane, height: tall })
-      layers.push(table.Box({ position: 'absolute', top: e.props.rows - FOOT_WITH_BAND - tall, left: talk - lane, children: [art] }))
+      layers.push(table.Box({ position: 'absolute', top: e.props.rows - withBand - tall, left: talk - lane, children: [art] }))
     }
     return layers.length === 0 ? next(e) : layers.length === 1 ? layers[0]! : table.Box({ children: layers })
   })
