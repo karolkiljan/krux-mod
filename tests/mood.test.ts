@@ -95,21 +95,17 @@ test('failures in the output turn a zero exit red, whatever the exit code of the
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, false, ' 4 pass\n 0 fail').event).toBe('test-pass')
 })
 
-test('nobody is proud of tests or a build whose result nobody has seen', async () => {
+// Scena poznaje testy także w pętli i w `if`, ale kod wyjścia nic tam o nich nie mówi.
+test('tests and builds in a loop or a condition turn red by the output and never green', async () => {
   const seen = (command: string, text: string, isError = false) => recordTool(EMPTY_LORE, 'Bash', { command }, isError, isError ? `${EXIT}\n${text}` : text).event
-  for (const command of ['for i in 1 2 3; do npm test > /tmp/l$i 2>&1; echo "$i: $?"; done', 'if npm test > /dev/null 2>&1; then echo PASS; else echo FAIL; fi', 'npm test > log 2>&1; echo $?', 'npx tsc -p . > /dev/null; echo $?']) {
-    expect([command, seen(command, '1')]).toEqual([command, null])
-    expect([command, seen(command, '1', true)]).toEqual([command, null])
+  for (const command of ['for i in 1 2 3; do npm test; done', 'for d in a b; do cd $d; npm test; done', 'if npm test; then echo PASS; else echo FAIL; fi', 'if [ -d web ]; then cd web; npm test; fi', 't() { npm test; }; t', '! npm test']) {
+    expect([command, seen(command, ' 3 pass\n 0 fail'), seen(command, '', true)]).toEqual([command, null, null])
+    expect([command, seen(command, ' 2 pass\n 1 fail')]).toEqual([command, 'test-fail'])
   }
-  // Zamiast kodu mówi podsumowanie, ale za każdy przebieg osobno, a budowanie musi samo powiedzieć, że się udało.
-  const green = '6 runs, 122 assertions, 0 failures, 0 errors, 0 skips'
-  expect(seen('bin/rails test | tail -1', green)).toBe('test-pass')
-  expect(seen('for i in 1 2; do bin/rails test | tail -1; done', green)).toBe(null)
-  expect(seen('npm test > log; tail log', ' 3 pass\n 1 fail')).toBe('test-fail')
-  expect(seen('npx tsc -p . | tail -2', "    Type 'string' is not assignable to type 'number'.")).toBe(null)
-  expect(seen('npm run build > log; tail log', 'a.ts(1,1): error TS2304: x')).toBe('build-fail')
-  expect(seen('bin/rubocop app | tail -1', '5 files inspected, 2 offenses detected, 2 offenses autocorrectable')).toBe('build-fail')
-  expect(seen('bin/rubocop app | tail -1', '5 files inspected, no offenses detected')).toBe('build-pass')
+  const build = 'for p in a b; do npx tsc -p $p; done'
+  expect([seen(build, ''), seen(build, '', true), seen(build, 'a.ts(1,1): error TS2304: x')]).toEqual([null, null, 'build-fail'])
+  // Kontroli składni wierzy się tylko po awarii: jej błędu w uciętym wyjściu nikt by nie poznał.
+  expect([seen('node --check a.mjs; echo ok', 'SyntaxError: x'), seen('node --check a.mjs', 'SyntaxError: x', true)]).toEqual([null, 'zawał'])
 })
 
 test('a test run sent to the background is not a run yet', async () => {

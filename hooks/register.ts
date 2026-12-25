@@ -410,14 +410,18 @@ function isHeld(state: DeskState): boolean {
 
 const DESKS_LIMIT = 4
 
+function dropDesk(site: string): void {
+  desks.get(site)?.timer?.cancel()
+  desks.delete(site)
+}
+
 async function deskArt<P>($: EngineInterface, site: string, module: (props: P, surface: never) => unknown, props: P, alt: string): Promise<{ source: string; alt: string }> {
   await read($, deskFrame)
   const desk = desks.get(site) ?? { surface: headless(), timer: null, drawnAt: 0 }
   desks.set(site, desk)
-  for (const [old, gone] of desks) {
+  for (const old of desks.keys()) {
     if (desks.size <= DESKS_LIMIT) break
-    gone.timer?.cancel()
-    desks.delete(old)
+    dropDesk(old)
   }
   const tree = drawHeadless(module, props, desk.surface)
   const state = desk.surface.state as DeskState
@@ -887,7 +891,11 @@ export const register: Register = on => {
     const { isWorking } = e.props
     // Zwinięty pas: silnik dalej prosi o drzewo, ale nic z niego nie pokazuje.
     const isHidden = e.props.hasSurvey || e.props.isCollapsed === true || (e.surface !== GRID_SURFACE && !desk)
+    const site = `band:${e.requestId}`
     if (isHidden || !now.persona || !now.animacje || (!isWorking && !now.kowal)) {
+      // Schowane płótno zaczyna potem od nowa, jak `Client` w terminalu. Inaczej Krux, który po ankiecie
+      // był już na rozmowie, kończyłby jeszcze w kuźni przerwane wyjście.
+      dropDesk(site)
       markForge($, e.surface, now, null)
       return next(e)
     }
@@ -936,7 +944,6 @@ export const register: Register = on => {
     const whole = (line: RenderElement) => Box({ flexShrink: 0, children: [line] })
     const captionRow = () => Box({ flexDirection: 'row', columnGap: CAPTION_GAP, ...(desk ? {} : { height: 1 }), children: [whole(verb), ...targets, ...tally.map(whole)] })
     if (desk && 'Svg' in table) {
-      const site = `band:${e.requestId}`
       const art = table.Svg({ ...(await deskArt($, site, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
       markForge($, e.surface, now, desks.get(site)?.surface.posted)
       return Box({ flexDirection: 'column', children: [captionRow(), art, theirs] })
