@@ -22,75 +22,73 @@ const LIFT = FINE_H - H * 2
 export const FINE_PALETTE: Readonly<Record<string, string>> = { 1: '#83c653', 2: '#417a29', 3: '#1f3312' }
 
 type Look = 'mid' | 'left' | 'right' | 'shut'
-type Pose = { look: Look; eye: 'r' | 'y'; frown: boolean; low: boolean; mouth: 'shut' | 'slit' | 'open'; face: Face; feet: 'apart' | 'together'; arms: readonly [boolean, boolean] }
+type Head = { look: Look; eye: 'r' | 'y'; frown: boolean; mouth: 'shut' | 'slit' | 'open'; face: Face }
+type Pose = Head & { low: boolean; feet: 'apart' | 'together'; arms: readonly [boolean, boolean] }
 
-const EYES: Record<Look, readonly [string, string]> = {
-  mid: ['gg@@gggg@@gg', 'gg@@gggg@@gg'],
-  left: ['g@jgggg@jggg', 'g@jgggg@jggg'],
-  right: ['gggj@ggggj@g', 'gggj@ggggj@g'],
-  shut: ['gggggggggggg', 'gg33gggg33gg'],
+// Lewe piksele oczu w wierszu głowy: źrenica i białko. Oko prosto to dwa piksele źrenicy.
+const EYES: Record<Exclude<Look, 'shut'>, { pupil: readonly number[]; white: readonly number[] }> = {
+  mid: { pupil: [4, 5, 10, 11], white: [] },
+  left: { pupil: [3, 9], white: [4, 10] },
+  right: { pupil: [6, 12], white: [5, 11] },
 }
 
-// Znak fachu na drobnym orku, ten sam co w `dress`: hełm Groma, nos Niucha, pędzel Ochry, lont Lonta.
-// Rysunek na całych komórkach, więc kładzie się go przez `overlay`; nos Niucha niesie też czubek ucha.
+// Znak fachu na drobnym orku, ten sam co w `dress`: nos Niucha, pędzel Ochry, lont Lonta (hełm Groma
+// maluje `headRows`). Rysunek na całych komórkach, więc nos i lont niosą też kawałek ucha.
 const BADGES: Partial<Record<NonNullable<Face>, { rows: Frame; x: number; y: number }>> = {
-  Niuch: { rows: ['gg..', 'g...', 'gggg', 'gggg'], x: 14, y: 4 },
+  Niuch: { rows: ['g...', 'gggg', 'gggg', '....'], x: 14, y: 4 },
   Ochra: { rows: ['.j', '.j', 'jj', 'jj', 'hh', 'hh', 'hh', '.h'], x: 14, y: 8 },
-  Lont: { rows: ['..', '..', '.o', '.o'], x: 0, y: 0 },
+  Lont: { rows: ['.o', '.o', '.o', '..'], x: 0, y: 0 },
 }
-const HELMET = ['....SSssssSS....', '....SSssssSS....']
 const ORC_WIDE = 18
 
-// W przykucu i przy czołganiu czubek jest niższy o pół komórki, ale dalej okrągły.
-const LOW_CROWN = ['', '', '....11111111....', '...g11111111g...']
-const lowCrown = (face: Face) => (face === 'Grom' ? ['', '', ...HELMET] : LOW_CROWN).map(row => row.padEnd(16, '.'))
-
-// Pasmo komórek z oczami i uszami.
-function faceRows({ look, eye }: Pick<Pose, 'look' | 'eye'>): string[] {
-  const [upper, lower] = EYES[look].map(row => row.replaceAll('@', eye)) as [string, string]
-  return ['gggggggggggggggg', `gg${upper}gg`, `.g${lower}g.`, '..gggggggggggg..']
-}
-
-// Głowa orka na czworakach: tułów ma z boku, więc żuchwa dostaje własne pasmo.
-function crawlRows(pose: Pick<Pose, 'look' | 'eye' | 'frown' | 'mouth' | 'face'>): string[] {
-  const { eye, frown, mouth } = pose
-  const jaw = mouth === 'open' ? ['..ggtg3333gt22..', '...gtg3333gt2...'] : mouth === 'slit' ? ['..ggtg3333gt22..', '...gtggggggt2...'] : frown ? ['..ggtg3333gt22..', '...gtg3gg3gt2...'] : eye === 'y' ? ['..ggtg3333gt22..', '...gtg3333gt2...'] : ['..ggtggggggt22..', '...gtg3333gt2...']
-  return [...lowCrown(pose.face), ...faceRows(pose), '..gggggggggg22..', ...jaw, '....gggggggg....']
-}
-
-// Usta stojącego leżą na samym brzegu fartucha, między kłami: dwa wiersze po cztery piksele.
-function lipsOf({ eye, frown, mouth }: Pick<Pose, 'eye' | 'frown' | 'mouth'>): readonly [string, string] {
-  if (mouth === 'open') return ['3333', '3333']
-  if (mouth === 'slit') return ['b33b', 'bbbb']
-  return frown ? ['3333', '3bb3'] : eye === 'y' ? ['3333', 'b33b'] : ['3333', 'bbbb']
-}
-
-// Głowa to nieco ponad połowa orka: pod nią tułów z klamrą, ręce i nogi.
-function orc(pose: Pose): string[] {
-  const { frown, low, face, feet, arms } = pose
-  const crown = frown
-    ? ['....gg1111gg....', '...ggg1111gg2...', '..gggggggggg22..', '..gg33gggg3322..']
-    : ['....11111111....', '...g111111gg2...', '..gg11gggggg22..', '..gggggggggg22..']
-  if (face === 'Grom') {
-    crown.splice(0, 2, ...HELMET)
-    // Pod brwią nie ma miejsca na trzeci kolor: hełm schodzi do samej brwi.
-    if (frown) crown[2] = '..ggSSggggSS22..'
-    crown[2] = crown[2]!.replaceAll('1', 'g')
+// Głowa w dwóch pasmach komórek: niska czaszka z oczami i szeroka żuchwa z kłami. Tak samo na nogach,
+// w przykucu i na czworakach.
+function headRows({ look, eye, frown, mouth, face }: Head): string[] {
+  const helmet = face === 'Grom'
+  const [temple, brow] = helmet ? ['SS', 'ssss'] : ['gg', 'gggg']
+  // Blask na czubku gaśnie, gdy źrenica wchodzi do tej samej komórki.
+  const shine = helmet ? brow : look === 'left' || look === 'right' ? brow : '1111'
+  // Źrenica przy skroni zabiera komórkę z zaokrąglonym rogiem, więc po stronie spojrzenia róg jest pełny.
+  const [leftTop, leftSide] = look === 'left' ? ['gg', 'gg'] : ['..', '.g']
+  const [rightTop, rightSide] = look === 'right' ? ['gg', 'gg'] : ['..', 'g.']
+  const skull = [
+    `..${leftTop}${temple}${shine}${temple}${rightTop}..`,
+    `..${leftSide}${temple}${shine}${temple}${rightSide}..`,
+    `..gg${temple}${brow}${temple}gg..`,
+    `gggg${temple}${brow}${temple}gggg`,
+  ].map(row => [...row])
+  if (look === 'shut') for (const x of EYES.mid.pupil) skull[3]![x] = '3'
+  else {
+    for (const y of [2, 3]) {
+      for (const x of EYES[look].pupil) skull[y]![x] = eye
+      for (const x of EYES[look].white) skull[y]![x] = 'j'
+    }
+    // Zły mruży oczy skosem: przy nosie są niższe.
+    if (frown && look === 'mid') for (const x of [5, 10]) skull[2]![x] = temple[0]!
   }
-  const apron = face === 'Krux' ? 'b' : face === null ? NAMELESS_APRON : ROSTER[face].apron
-  const [lips, chin] = lipsOf(pose)
-  const chest = [`tt${lips}tt`, `tb${chin}bt`, 'bbbbbbbb', 'bbbbbbbb']
-  const legs = feet === 'apart' ? ['bbyyyybb', 'bb....bb', '22....22', '22....22'] : ['bbyyyybb', '..2222..', '..2222..', '..2222..']
+  const lips = mouth === 'open' ? ['3333', '3333'] : mouth === 'slit' ? ['gggg', 'g33g'] : frown ? ['3333', '3gg3'] : eye === 'y' ? ['3gg3', '3333'] : ['gggg', '3333']
+  return [...skull.map(row => row.join('')), '.gggggggggggggg.', ...lips.map(row => `..ggtg${row}gtgg..`), '...gggggggggg...']
+}
+
+// Tułów z klamrą, ręce i nogi: druga połowa orka. W przykucu zostaje z niej jedno pasmo.
+function bodyRows({ low, face, feet, arms }: Pose): string[] {
+  const chest = low ? [] : ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb']
+  const legs = low
+    ? ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', '22bbbb22']
+    : feet === 'apart' ? ['bbyyyybb', 'bb....bb', '22....22', '22....22'] : ['bbyyyybb', '..2222..', '..2222..', '..2222..']
   // Ręka wyciągnięta do narzędzia przychodzi z klatki czynności: zostaje po niej samo ramię.
-  const [left, right] = arms
-  const hanging = ['...g', '..gg', '.ggg', '.ggg', '.gg.', '....', '....', '....']
-  const reaching = ['...g', '..gg', '..gg', '..gg', '..gg', '....', '....', '....']
-  const l = left ? hanging : reaching
-  const r = (right ? hanging : reaching).map(row => [...row].reverse().join(''))
-  const body = [...chest, ...legs].map((row, y) => l[y]! + row.replaceAll('b', apron) + r[y]!)
-  const rows = [...(low ? lowCrown(face) : crown), ...faceRows(pose), ...body].map(row => row.padEnd(ORC_WIDE, '.'))
+  const sleeve = (hangs: boolean) => (low ? (hangs ? ['..gg', '.ggg', '.ggg', '....'] : ['..gg', '..gg', '..gg', '....']) : hangs ? ['...g', '..gg', '.ggg', '.ggg', '.gg.', '....', '....', '....'] : ['...g', '..gg', '..gg', '..gg', '..gg', '....', '....', '....'])
+  const [left, right] = arms.map(sleeve) as [string[], string[]]
+  const apron = face === 'Krux' ? 'b' : face === null ? NAMELESS_APRON : ROSTER[face].apron
+  return [...chest, ...legs].map((row, y) => left[y]! + row.replaceAll('b', apron) + [...right[y]!].reverse().join(''))
+}
+
+function orc(pose: Pose): string[] {
+  const { low, face } = pose
+  const drop = low ? CELL_H : 0
+  const rows = [...Array.from({ length: drop }, () => ''), ...headRows(pose), ...bodyRows(pose)].map(row => row.padEnd(ORC_WIDE, '.'))
   const badge = face === null || face === 'Krux' ? undefined : BADGES[face]
-  return badge === undefined ? rows : overlay(rows, badge.rows, badge.x, badge.y)
+  return badge === undefined ? rows : overlay(rows, badge.rows, badge.x, badge.y + drop)
 }
 
 // Drobny ork na pozie `rows` (przed `dress`): `null`, gdy na klatce nie widać głowy.
@@ -126,7 +124,7 @@ export function fineFrame(rows: Frame, face: Face = 'Krux'): string[] | null {
   if (!upright) {
     // Głowa nad tułowiem, który został w dawnych pikselach; w pionie siada na siatce komórek.
     const y = Math.min(FINE_H - 2 * CELL_H, Math.floor((LIFT + top * 2) / CELL_H) * CELL_H)
-    return overlay(overlay(empty, props), crawlRows({ look, eye, frown, mouth, face }), left, y - CELL_H)
+    return overlay(overlay(empty, props), headRows({ look, eye, frown, mouth, face }), left, y)
   }
   const pose: Pose = {
     look, eye, frown, face, mouth, low: top === 1,
