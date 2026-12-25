@@ -18,6 +18,10 @@ crew.ts            przejścia sceny poza Kruxem (`crewAfter`): kumple, dymek, zn
 band.ts            plan pasa nad promptem (`bandPlan`)
 forge.ts           płótno `Client`: podłoga, marsz, wyprawy po sprzęt, kwatery, scenki, odwiedziny, obchód
 sprites.ts         katalog scen, oś czynności, pokój, chodnik, dymek, nakładki spojrzeń i mowy
+fine-scene.ts      pas w drobnych znakach dla terminala, który sam je rysuje: składa scenę z tych samych części co `forge.ts`
+fine.ts            drobny ork na gotowej klatce czynności; `tiles.ts` drobne rekwizyty, `fine-hearth.ts` palenisko, `smooth.ts` wygładza całą resztę
+octant.ts          siatka oktantów: 2 × 4 piksele i dwa kolory na komórkę (`crowded`, `overlay`)
+terminal.ts        który terminal rysuje oktanty (`drawsOctants`)
 stage.ts           warsztat czynności (`Act`), oś czasu i bezruch powierzchni (`calmed`)
 acts/*.ts          czynności scen
 fidget.ts          drobne gesty
@@ -82,7 +86,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `AssistantMessage` | terminal, persona `on` | kreska z lewej (zielona po zielonych i commicie, czerwona po smrodzie), na pierwszym bloku tury tabliczka `⚒ Krux` |
 | `UserMessage` | terminal, persona `on`, `fromPerson` | tabliczka `Morra` |
 | `AssistantMessage`, `UserMessage` | jak wyżej i tryb `czat` (domyślnie off) | Krux z lewej przy kresce, Morra z prawej na tle, bez tabliczek; głowa Kruxa tylko przy pierwszym bloku i od `CHAT_HEAD_COLUMNS` kolumn, dalsze bloki stoją równo z pierwszym; zwęża margines, nie `width` |
-| `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; obok wysokiego płótna długi cel ma dwa wiersze (`targetRows`); wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`), a w takim wierszu ścieśnia się sam cel; gdy Krux jest na spacerze, kuźnia stoi bez niego w tym samym rozmiarze i z własnym podpisem (`away`); bez płótna sama linia tekstu |
+| `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; obok wysokiego płótna długi cel ma dwa wiersze (`targetRows`); wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`), a w takim wierszu ścieśnia się sam cel; gdy Krux jest na spacerze, kuźnia stoi bez niego w tym samym rozmiarze i z własnym podpisem (`away`); bez płótna sama linia tekstu. W Ghostty od 1.2 poza Orca i tmuxem (`drawsOctants`) wysoki pas ma 7 wierszy zamiast 6 i drobny rysunek (`fine`), gdy starcza na to wierszy; ruch i stan płótna są te same |
 | `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, spoczynek bez kumpla na scenie i bez świeżego znaku (zwój, reakcja), bez `prefersReducedMotion`, Desktop albo terminal na pełnym ekranie; `kowal off` spaceru nie zabiera | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy). Dwóch Kruxów naraz nie ma: z kuźni wychodzi drzwiami kwater, a na rozmowie staje dopiero po `WAY_FRAMES`. Przy robocie płótna nie ma: Krux stoi w kuźni, a nad rozmową nic nie wisi |
 | `ui.message` | płótno `spacer` mówi o `isMotionReduced` | ruch ogranicza sam system: Krux stoi w kuźni jak przy `prefersReducedMotion`, a puste płótno spaceru zostaje, żeby powiedzieć, gdy ruch wróci |
 | `Backdrop` | Desktop, tryb `tlo`, własna scena | `Svg` pod shaderem, iskry po kliknięciu; w bezruchu i przy `animacje off` sam `Svg` |
@@ -123,11 +127,12 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Spacer jest tylko w spoczynku, a gdy w tle kuje jeszcze kumpel, Krux czeka na niego w kuźni i wychodzi dopiero ze zwojem. Wychodzi najdłużej `WAY_FRAMES` klatek (`tests/forge.test.ts`). Na spacerze staje tylko tam, gdzie `surface.beneath` nie zgłasza tekstu, z własnej woli skacze pustym powietrzem, a gdy miejsca nie ma, chowa się. Zna kształty, nie treść. Po pół minuty ciszy drzemie i prawie nie prosi o rysunek, a kliknięcie go budzi (`tests/spacer.test.ts`). W oknie bez fokusu kończy ruch i stoi.
 - Kopalnia pod terminalem jest ciemna i rzadka: budowla tylko w prawej połowie i od 100 kolumn, ruch co 300 ms wyłącznie przy robocie, w spoczynku zero zapisów (`tests/underlay.test.ts`).
 - W spoczynku płótno śpi i budzi się rzadko (`wakes`), na gościa albo obchód; zegar Desktopu staje, gdy nikt nie rysuje płótna.
-- Pas ma stałą wysokość: 6 wierszy z pokojem i dymkiem (wąskie okno: jeszcze wiersz podpisu nad nimi), 3 na niskim pasie, jedna linia, gdy za ciasno, tak samo przy robocie, w spoczynku i gdy Krux jest na spacerze. Sprawdzaj go przy 80 kolumnach. Gdy brak miejsca, najpierw znikają kumple, a palenisko ma pierwszeństwo przed ostatnim z nich.
+- Pas ma stałą wysokość: 6 wierszy z pokojem i dymkiem, 7 przy drobnym rysunku (wąskie okno: jeszcze wiersz podpisu nad nimi), 3 na niskim pasie, jedna linia, gdy za ciasno, tak samo przy robocie, w spoczynku i gdy Krux jest na spacerze. Sprawdzaj go przy 80 kolumnach. Gdy brak miejsca, najpierw znikają kumple, a palenisko ma pierwszeństwo przed ostatnim z nich.
 - Pokój jest spokojny: meble, sprzęt, kanarek, drzwi, okienko, bez tła i bez liczników. Życie idzie z zachowania orków, nie z ozdób na ścianie.
 - Nic nie pojawia się skokiem: sprzęt wisi na ścianie, ork po niego idzie i go odnosi; kumpel wychodzi z kwater drzwiami (Niuch i ork bez imienia z nory w sztolni) i tak samo wraca.
 - Scenka, odwiedziny i obchód ustępują robocie. Dwóch identycznych orków naraz nie ma.
 - Klatka czynności ma najwyżej 6 × 22 piksele, znaki tylko z `PALETTE`, 0 albo 2 oczy i żadnego fartucha kumpla: kolor fartucha znaczy kumpla na nogach (testy). Każda scena ma co najmniej 3 czynności.
+- Drobny rysunek to druga skóra tej samej klatki: czynności, gesty i podłoga go nie znają, a nowa czynność jest drobna sama. Komórka mieści dwa kolory razem z tłem, więc rzeczy nakłada tylko `overlay` (`tests/fine.test.ts`). Terminal, którego nie znamy, zostaje przy półblokach: oktantów nie ma prawie żaden font.
 - Dymek liczy komórki terminala i nie dzieli grafemów; tekst idzie w kolorze terminala, ramka w kolorze mówcy.
 - Każdy kolor interfejsu ma jedno źródło (test w `tests/scripts-regression.mjs`).
 - Desktop rysuje `Client` jako divy z przerwami, dlatego pas i panel idą tam jako `Svg` z `vector.ts`.

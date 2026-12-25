@@ -47,8 +47,9 @@ export function crowded(grid: readonly string[]): (readonly [number, number, str
   return out
 }
 
-// Nakłada `front` na `back` całymi komórkami: gdzie z przodu jest choć jeden piksel, tło znika
-// z całej komórki, więc dwie rzeczy nie mieszają kolorów. `x`, `y` w pikselach, na siatce komórek.
+// Nakłada `front` na `back` całymi komórkami. Przez puste piksele komórki z przodu widać tło tylko
+// wtedy, gdy obie rzeczy mają w niej po jednym kolorze; inaczej tło znika z całej komórki, bo trzeci
+// kolor by przepadł. `x`, `y` w pikselach, na siatce komórek.
 export function overlay(back: readonly string[], front: readonly string[], x = 0, y = 0): string[] {
   const out = back.map(row => [...row])
   const [cx0, cy0] = [x / CELL_W, y / CELL_H]
@@ -57,11 +58,10 @@ export function overlay(back: readonly string[], front: readonly string[], x = 0
     for (let cx = 0; cx * CELL_W < wide; cx += 1) {
       const cells = cellAt(front, cx, cy)
       if (cells.every(cell => cell === '.')) continue
-      cells.forEach((cell, i) => {
-        const row = out[(cy0 + cy) * CELL_H + (i >> 1)]
-        const at = (cx0 + cx) * CELL_W + (i & 1)
-        if (row !== undefined && at >= 0 && at < row.length) row[at] = cell
-      })
+      const spots = cells.map((cell, i) => ({ cell, row: out[(cy0 + cy) * CELL_H + (i >> 1)], at: (cx0 + cx) * CELL_W + (i & 1) }))
+      const under = new Set(spots.flatMap(({ cell, row, at }) => (cell === '.' ? [row?.[at] ?? '.'] : [])))
+      const shows = under.size === 1 && inks(cells).length === 2
+      for (const { cell, row, at } of spots) if (row !== undefined && at >= 0 && at < row.length && (cell !== '.' || !shows)) row[at] = cell
     }
   }
   return out.map(row => row.join(''))

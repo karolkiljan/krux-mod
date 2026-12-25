@@ -15,6 +15,7 @@ import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moo
 import { MORRA_COLOR } from './palette'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
+import { drawsOctants } from './terminal'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps } from './spacer'
 import { terminalText } from './terminal-text'
@@ -467,6 +468,14 @@ async function orcaTarget($: EngineInterface): Promise<string | null> {
   return orcaFile
 }
 
+// Czy terminal sam rysuje oktanty: nie zmienia się w trakcie procesu, więc pytamy raz.
+let octants: boolean | undefined
+
+async function isFine($: EngineInterface): Promise<boolean> {
+  octants ??= drawsOctants({ program: await $.env.get('TERM_PROGRAM'), version: await $.env.get('TERM_PROGRAM_VERSION'), orca: await $.env.get('ORCA_APP_VERSION') })
+  return octants
+}
+
 async function orcaScene($: EngineInterface, ended: boolean): Promise<OrcaScene> {
   const now = await read($, modes)
   const isWorking = await read($, working)
@@ -888,6 +897,7 @@ export const register: Register = on => {
       waiting: (await read($, waiting)) > 0,
       away: isOut,
       still: isStill,
+      fine: !desk && await isFine($),
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,

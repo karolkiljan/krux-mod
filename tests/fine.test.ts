@@ -1,12 +1,24 @@
 import { expect, test } from 'claude-code/testing'
 
+import type { ForgeProps } from '../hooks/forge'
+import Forge from '../hooks/forge'
+import { bandPlan } from '../hooks/band'
+import type { BandInput } from '../hooks/band'
 import { FINE_H, FINE_PALETTE, FINE_W, fineFrame } from '../hooks/fine'
+import { fineHearth } from '../hooks/fine-hearth'
+import { FINE_COLORS, FINE_ROWS, fineFar, fineScene } from '../hooks/fine-scene'
+import { CALM } from '../hooks/mood'
 import { OCTANTS, crowded, enlarge, octantRuns, overlay } from '../hooks/octant'
 import { PALETTE } from '../hooks/palette'
 import { MATES } from '../hooks/roster'
 import type { Face } from '../hooks/apron'
-import { ACTS } from '../hooks/sprites'
+import { SMOOTH_PALETTE, smooth } from '../hooks/smooth'
+import { ACTS, DUET_FRAMES, annexGrid, duetPose, farPose, roomGrid, sliceRuns, withEffort, withTalk } from '../hooks/sprites'
+import type { DuetKind } from '../hooks/sprites'
 import { STAND, entryOf, moodOf, pad, walker } from '../hooks/stage'
+import { drawsOctants } from '../hooks/terminal'
+import { TILE_PALETTE, fineProps } from '../hooks/tiles'
+import { drawHeadless, headless } from '../hooks/vector'
 
 const FACES: readonly Face[] = ['Krux', null, ...MATES]
 
@@ -21,9 +33,11 @@ test('every octant pattern has its own character and the known ones land where U
   expect(OCTANTS[0b0101_0101]).toBe('▌')
 })
 
-test('a cell in front takes the whole cell, so two things never mix a third colour', async () => {
+test('a cell in front shows the back only where two colours are enough', async () => {
   const back = ['bbbb', 'bbbb', 'bbbb', 'bbbb']
   expect(overlay(back, ['g.', '..', '..', 'gr'], 2, 0)).toEqual(['bbg.', 'bb..', 'bb..', 'bbgr'])
+  expect(overlay(back, ['g.', '..', '..', 'gg'], 2, 0)).toEqual(['bbgb', 'bbbb', 'bbbb', 'bbgg'])
+  expect(overlay(['bbbb', 'bbbb', 'bbbb', 'bbbt'], ['g.', '..', '..', 'g.'], 2, 0)).toEqual(['bbg.', 'bb..', 'bb..', 'bbg.'])
   expect(crowded(['gr', 'b.', '..', '..'])).toEqual([[0, 0, 'bgr.']])
   expect(crowded(enlarge(['gr', 'b.']))).toEqual([])
 })
@@ -43,7 +57,7 @@ test('every act has a fine drawing for every orc and mood, with at most two colo
           const fine = fineFrame(moodOf(pad(rows), mood, false), face)
           if (fine === null) throw new Error(`${act.name} (${face}, ${mood}): nie widać głowy`)
           const shape = fine.length === FINE_H && fine.every(row => row.length === FINE_W)
-          const strange = [...new Set(fine.join(''))].filter(cell => cell !== '.' && FINE_PALETTE[cell] === undefined && PALETTE[cell] === undefined)
+          const strange = [...new Set(fine.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
           if (!shape || strange.length > 0 || crowded(fine).length > 0) throw new Error(`${act.name} (${face}, ${mood}): ${strange.join('')} ${crowded(fine).join(' ')}`)
         }
       }
@@ -59,4 +73,133 @@ test('the fine orc keeps the look, the mood and the step of the pose', async () 
   expect(fineFrame(moodOf(STAND, 'grumpy', false))!.join('\n')).not.toBe(calm.join('\n'))
   expect(fineFrame(walker(0))!.join('\n')).not.toBe(fineFrame(walker(1))!.join('\n'))
   expect(fineFrame(walker(0, 'left'))!.join('\n')).not.toBe(fineFrame(walker(0, 'right'))!.join('\n'))
+})
+
+// Siatka gotowa do druku: znane kolory, najwyżej dwa w komórce.
+function clean(name: string, grid: readonly string[]): void {
+  const strange = [...new Set(grid.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
+  if (strange.length > 0 || crowded(grid).length > 0) throw new Error(`${name}: ${strange.join('')} ${crowded(grid).join(' ')}`)
+}
+
+test('the fine palettes add colours and never repaint an old one', async () => {
+  const letters = [PALETTE, FINE_PALETTE, SMOOTH_PALETTE, TILE_PALETTE].flatMap(palette => Object.keys(palette))
+  expect(letters.filter((letter, i) => letters.indexOf(letter) !== i)).toEqual([])
+})
+
+test('the talking mouth opens between the fangs, and the sweat and the duets stay clean', async () => {
+  const mouths = [0, 1, 2].map(t => fineFrame(withTalk(STAND, t))!.join('\n'))
+  expect(new Set(mouths).size).toBe(3)
+  const kinds: readonly DuetKind[] = ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek']
+  for (const face of FACES) {
+    for (const age of [67, 72, 200, 202]) clean(`pot ${age} (${face})`, fineFrame(withEffort(STAND, age), face)!)
+    for (const kind of kinds) {
+      for (let t = 0; t < DUET_FRAMES; t += 1) {
+        const pose = duetPose(kind, t)
+        for (const rows of [pose.host, pose.guest]) {
+          const fine = fineFrame(rows, face)
+          if (fine === null) throw new Error(`${kind} ${t} (${face}): nie widać głowy`)
+          clean(`${kind} ${t} (${face})`, fine)
+        }
+      }
+    }
+  }
+})
+
+test('smoothing keeps the size and the place of the drawing', async () => {
+  const wall = roomGrid(90, 3, true)
+  const fine = smooth(wall)
+  clean('ściana', fine)
+  expect([fine.length, fine[0]!.length]).toEqual([wall.length * 2, wall[0]!.length * 2])
+  // Piksel, którego nie było, nie przybywa.
+  expect(wall.every((row, y) => [...row].every((cell, x) => cell !== '.' || [0, 1].every(dy => fine[y * 2 + dy]!.slice(x * 2, x * 2 + 2) === '..')))).toBe(true)
+  expect(fineProps(['ssRRRss', '..sss..'], 4).join('')).toContain('J')
+})
+
+test('the hearth keeps to two colours a cell in every frame', async () => {
+  for (let frame = 0; frame < 400; frame += 1) clean(`palenisko ${frame}`, fineHearth(frame))
+})
+
+test('an orc deep in the room shrinks with the depth and keeps its apron and its step', async () => {
+  for (const face of FACES) {
+    const sizes = [0.2, 0.6, 1].map(depth => {
+      const steps = [0, 1].map(step => fineFar(farPose(depth, 0, step, face).rows)!)
+      steps.forEach(rows => clean(`głąb ${depth} (${face})`, rows))
+      expect(steps[0]!.join('\n')).not.toBe(steps[1]!.join('\n'))
+      return steps[0]!.length
+    })
+    expect(sizes).toEqual([12, 12, 8])
+  }
+  expect(fineFar(['j', 'h', 'h'])).toBe(null)
+})
+
+test('the fine room stands on seven rows, the corridor on the same floor as the orcs', async () => {
+  const wall = roomGrid(90, 3, true).map((row, y) => row.padEnd(90, '.').slice(0, 90) + annexGrid(60, 3, { alive: true, red: false, feel: null })[y]!)
+  const grid = fineScene({ wall, deep: [], fire: 3, grounded: [], placed: [{ rows: STAND, raw: STAND, face: 'Krux', x: 12, walking: false } as never], loads: [], signs: [] }, 90)
+  clean('pokój', grid)
+  expect([grid.length / 4, FINE_ROWS]).toEqual([7, 7])
+  expect(grid.every(row => row.length === 300)).toBe(true)
+  // Szyna leży w ostatnim wierszu, a stempel dochodzi do niej bez dziury.
+  expect(grid[27]!.slice(180)).toContain('C')
+  expect(grid.slice(0, 26).every(row => 'E'.includes(row[184]!))).toBe(true)
+})
+
+const AT_WORK: BandInput = {
+  working: true, activity: { scene: 'hammer', verb: 'Krux kuć', target: '', startedAt: 0 }, strikes: 1, total: 1, moods: CALM,
+  members: [{ agentId: 'a', mate: 'Grom', scene: 'pick', target: '' }, { agentId: 'b', mate: 'Niuch', scene: 'scout', target: '' }],
+  held: null, waiting: false, still: false, now: 1_766_650_000_000, columns: 190, rows: 10, hasClient: true,
+}
+
+test('the band grows by one row only for a terminal that draws octants and has the room for it', async () => {
+  expect(bandPlan(AT_WORK).stage).toMatchObject({ height: 6 })
+  expect(bandPlan(AT_WORK).stage!.props.fine).toBe(undefined)
+  expect(bandPlan({ ...AT_WORK, fine: true }).stage).toMatchObject({ height: 7, props: { fine: true } })
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 7 }).stage).toMatchObject({ height: 6 })
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage).toMatchObject({ height: 3 })
+  // Z podpisem nad płótnem i kreską pas dalej mieści się w swoich wierszach.
+  for (let rows = 1; rows <= 12; rows += 1) {
+    for (let columns = 40; columns <= 200; columns += 1) {
+      const plan = bandPlan({ ...AT_WORK, fine: true, rows, columns, members: [] })
+      expect([rows, columns, (plan.stage?.height ?? 1) + Number(plan.rule) + Number(plan.above) <= rows]).toEqual([rows, columns, true])
+    }
+  }
+})
+
+test('the canvas in fine signs moves like the old one, on seven rows of the same width', async () => {
+  const [fine, plain] = [headless(), headless()]
+  const widths = new Set<number>()
+  let heaviest = 0
+  for (let frame = 0; frame < 240; frame += 1) {
+    const at: BandInput = { ...AT_WORK, activity: { scene: frame < 90 ? 'hammer' : 'raven', verb: 'Krux', target: '', startedAt: 0 }, now: AT_WORK.now + frame * 150 }
+    const draw = (extra: Partial<BandInput>, surface: ReturnType<typeof headless>) => drawHeadless(Forge as never, bandPlan({ ...at, ...extra }).stage!.props as ForgeProps, surface)
+    const tree = draw({ fine: true }, fine)
+    draw({}, plain)
+    heaviest = Math.max(heaviest, JSON.stringify(tree).length)
+    // Drobny rysunek niczego nie zmienia w tym, kto gdzie jest i co robi.
+    expect(JSON.stringify(fine.state)).toBe(JSON.stringify(plain.state))
+    const rows = tree.props.children as { props: { children: { props: { children: string[] } }[] } }[]
+    expect(rows.length).toBe(FINE_ROWS)
+    for (const row of rows) widths.add([...row.props.children.map(run => run.props.children.join('')).join('')].length)
+    fine.tick?.()
+    plain.tick?.()
+  }
+  expect(widths.size).toBe(1)
+  // Silnik odrzuca drzewo ponad 100 000 znaków.
+  expect(heaviest).toBeLessThan(80_000)
+})
+
+test('cutting a row counts columns, so a fine sign is never torn in half', async () => {
+  const sign = OCTANTS[0b0000_0100]!
+  const runs = [{ text: sign.repeat(4), color: '#ffffff' }, { text: 'ab' }]
+  expect(sliceRuns(runs, 1, 5)).toEqual([{ text: sign.repeat(3), color: '#ffffff' }, { text: 'a' }])
+})
+
+test('only Ghostty from 1.2 draws the octants itself', async () => {
+  expect(drawsOctants({ program: 'ghostty', version: '1.3.1' })).toBe(true)
+  expect(drawsOctants({ program: 'ghostty', version: '1.2.0-dev+abc' })).toBe(true)
+  expect(drawsOctants({ program: 'ghostty', version: '2.0.0' })).toBe(true)
+  expect(drawsOctants({ program: 'ghostty', version: '1.1.3' })).toBe(false)
+  expect(drawsOctants({ program: 'ghostty' })).toBe(false)
+  // Orca odpalona z Ghostty dziedziczy jego zmienne, ale rysuje po swojemu; tmux ma własną nazwę.
+  expect(drawsOctants({ program: 'ghostty', version: '1.3.1', orca: '1.4.320' })).toBe(false)
+  for (const program of ['tmux', 'Apple_Terminal', 'iTerm.app', 'vscode', '', null, undefined]) expect(drawsOctants({ program, version: '9.0' })).toBe(false)
 })

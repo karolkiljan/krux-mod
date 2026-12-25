@@ -5,6 +5,9 @@ import { CELL_H, overlay } from './octant'
 import { smooth } from './smooth'
 import type { Frame } from './stage'
 
+// Jasny środek sztaby zaraz po ciosie; resztę kolorów niosą `PALETTE` i `SMOOTH_PALETTE`.
+export const TILE_PALETTE: Readonly<Record<string, string>> = { Y: '#fff0a0' }
+
 // `from`: wzór w dawnych pikselach, '.' znaczy „cokolwiek”. `to`: rysunek na siatce komórek, `dx`, `dy`
 // to jego przesunięcie od rogu wzoru w drobnych pikselach. `near`: rekwizyt, bez którego wzór to nie to.
 type Tile = { from: Frame; to: Frame; dx?: number; dy?: number; near?: string }

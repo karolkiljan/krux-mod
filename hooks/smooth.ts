@@ -5,9 +5,9 @@
 import { CELL_H, CELL_W, enlarge } from './octant'
 
 // Jaśniejsza krawędź tworzywa. Czego tu nie ma (skóra, oczy, ogień, płyn), zostaje płaskie.
-const LIT: Readonly<Record<string, string>> = { h: '4', x: '5', S: '6', s: '7', k: '8', q: '!', d: '@', c: 'V', v: '#', B: '$', U: '%', p: '^', C: '&' }
+const LIT: Readonly<Record<string, string>> = { h: '4', x: '5', S: '6', s: 'J', k: 'K', q: '!', d: '@', c: 'V', v: '#', B: '$', U: '%', p: '^', C: '&' }
 export const SMOOTH_PALETTE: Readonly<Record<string, string>> = {
-  4: '#b98350', 5: '#74502c', 6: '#7b858f', 7: '#b4bcc4', 8: '#6e6862', '!': '#a59f98', '@': '#d64038', '#': '#9b4378', $: '#8f4444', '%': '#8a744f', '^': '#f6ecc8', '&': '#66615b',
+  4: '#b98350', 5: '#74502c', 6: '#7b858f', J: '#b9c1c9', K: '#6e6862', '!': '#a59f98', '@': '#d64038', '#': '#9b4378', $: '#8f4444', '%': '#8a744f', '^': '#f6ecc8', '&': '#66615b',
 }
 
 const ROUND: ReadonlySet<string> = new Set([...'hxSsdkqpvBUCyjtimWlfZPwn'])

@@ -1,9 +1,12 @@
 import type { ClientModule } from 'claude-code'
 
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
-import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, walkerRows, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
+import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
-import { calmed, draw } from './stage'
+import { FINE_COLORS, fineScene } from './fine-scene'
+import type { Standing } from './fine-scene'
+import { octantRuns } from './octant'
+import { calmed, draw, walker } from './stage'
 import type { Frame } from './stage'
 import { MATES, ROSTER } from './roster'
 import { graphemes } from './terminal-text'
@@ -35,6 +38,8 @@ export type ForgeProps = {
   annex?: number
   // Trzy wiersze nad sceną na dymek, puste, gdy nikt nie mówi: wysokość stoi.
   bubbleRows: boolean
+  // Terminal sam rysuje oktanty: pokój w drobnych znakach, o wiersz wyższy.
+  fine?: boolean
   orcs: ForgeOrc[]
   bubble: { key: string; text: string; speaker: KruxSpeaker } | null
   cues?: readonly KruxCue[]
@@ -1006,7 +1011,9 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     const door = newcomer === null || !listens(`door:${newcomer}`, key) ? null : toward(newcomer)
     return door === null ? null : { dx: door }
   }
-  const placed: (Placed & { walking: boolean })[] = []
+  const placed: (Standing & { walking: boolean })[] = []
+  const stand = (pose: Frame, face: Face, talks: number | undefined, x: number, walking = false) =>
+    placed.push({ rows: withTalking(dress(pose, face), talks), raw: withTalking([...pose], talks), face, x, walking })
   const scrolls: Placed[] = []
   const loads: Placed[] = []
   const grounded: Placed[] = []
@@ -1088,10 +1095,9 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       const pose = duetPose(duet.kind, Math.max(0, frame - duet.at))
       // Scenka z rozmową prowadzi usta sama: dymek nie otwiera drugiej paszczy naraz.
       const talks = key === talker && !TALKING_DUETS.has(duet.kind) ? frame - speech.at : undefined
-      const rows = withTalking(dress(key === duet.host ? pose.host : pose.guest, actor.face), talks)
       headsAt[key] = headX(key === duet.host ? pose.host : pose.guest, key === duet.host ? at.x : at.x - 2)
       for (const said of pose.signs ?? []) if ((said.who === 'host') === (key === duet.host)) signAt(said.rows, headsAt[key]!, key === duet.host ? pose.host : pose.guest)
-      placed.push({ rows, x: key === duet.host ? at.x : at.x - 2, walking: false })
+      stand(key === duet.host ? pose.host : pose.guest, actor.face, talks, key === duet.host ? at.x : at.x - 2)
       if (key === duet.host && pose.prop.length > 0) loads.push({ rows: [...pose.prop], x: at.x })
       moving = true
       continue
@@ -1107,7 +1113,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     }
     // Krux czeka na gościa przodem do niego: robota leży przy rekwizycie, nie w jego klatce.
     if (duet !== undefined && duet.at === null && key === duet.host && visiting(duet.guest) && !at.walking && frame >= actor.track.since) {
-      placed.push({ rows: withTalking(dress(duetPose(duet.kind, 0).host, actor.face), key === talker ? frame - speech.at : undefined), x: at.x, walking: false })
+      stand(duetPose(duet.kind, 0).host, actor.face, key === talker ? frame - speech.at : undefined, at.x)
       moving = true
       continue
     }
@@ -1116,7 +1122,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     // ten trzyma gospodarz, a swój gość zostawił na ziemi.
     if (duet !== undefined && duet.at === null && key === duet.guest && (visiting(key) || frame >= actor.track.since) && at.depth === 0 && !at.walking) {
       const pose = duetPose(duet.kind, 0)
-      placed.push({ rows: withTalking(dress(pose.guest, actor.face), key === talker ? frame - speech.at : undefined), x: at.x - 2, walking: false })
+      stand(pose.guest, actor.face, key === talker ? frame - speech.at : undefined, at.x - 2)
       if (visiting(key) && pose.prop.length > 0) loads.push({ rows: [...pose.prop], x: at.x - DUET_GAP })
       moving = true
       continue
@@ -1162,7 +1168,6 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       if (key === 'krux' && ((frozen && state.snoozing) || trackDozing(actor.track, frame))) raw = withNap(raw)
     }
     const talks = key === talker && actor.leftAt === null ? frame - speech.at : undefined
-    const rows = at.walking ? walkerRows(frame, actor.face, leftward ? 'left' : 'right', talks) : withTalking(dress(raw, actor.face), talks)
     if (!at.walking) {
       headsAt[key] = headX(raw, at.x)
       crownsAt[key] = raw
@@ -1180,7 +1185,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       const load = carried(bringing ? 'read' : actor.worked, at.x, actor.home > at.x)
       if (load !== null) loads.push(load)
     }
-    placed.push({ rows, x: at.x, walking: at.walking })
+    stand(at.walking ? walker(frame, leftward ? 'left' : 'right') : raw, actor.face, talks, at.x, at.walking)
   }
   // Włóczęga w głębi: w progu stoi na nim, w drodze drepcze, przy zagadywaniu i przy ścianie stoi.
   let chore: RoomState['chore']
@@ -1273,9 +1278,10 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     const side = annexGrid(annex, frame, { ...roomState, cart: cartAt })
     return wall.map((line, y) => line.padEnd(width, '.').slice(0, width) + side[y]!)
   }
-  const scene = room ? signs.reduce((over, mark) => paint(over, mark.rows, mark.x, mark.y), paint(deep.reduce<string[]>((back, orc) => paint(back, orc.rows, orc.x, orc.y), backdrop()), grid, 0, H_FLOOR)) : grid
+  const fine = room && props.fine === true
+  const scene = fine ? [] : room ? signs.reduce((over, mark) => paint(over, mark.rows, mark.x, mark.y), paint(deep.reduce<string[]>((back, orc) => paint(back, orc.rows, orc.x, orc.y), backdrop()), grid, 0, H_FLOOR)) : grid
   const { Box, Text } = surface.elements
-  const lines = runsOf(scene, props.scale)
+  const lines = fine ? octantRuns(fineScene({ wall: backdrop(), deep, fire: hearthFree ? frame : null, grounded, placed, loads: [...loads, ...flying], signs }, width), FINE_COLORS) : runsOf(scene, props.scale)
   const said = props.variant === 'band' ? props.bubble : null
   const speaker = said === null ? undefined : actors[said.key]
   // W głębi pomieszczenia ork nie gada: dymek zasłoniłby ścianę, do której właśnie idzie,
