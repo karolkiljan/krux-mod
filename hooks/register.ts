@@ -454,9 +454,10 @@ let orcaFile: string | null | undefined
 let orcaWritten = ''
 let orcaTimer: Timer | null = null
 
-function orcaReset(): void {
+function hostReset(): void {
   orcaFile = undefined
   orcaWritten = ''
+  octants = undefined
 }
 
 async function orcaTarget($: EngineInterface): Promise<string | null> {
@@ -468,7 +469,7 @@ async function orcaTarget($: EngineInterface): Promise<string | null> {
   return orcaFile
 }
 
-// Czy terminal sam rysuje oktanty: nie zmienia się w trakcie procesu, więc pytamy raz.
+// Czy terminal sam rysuje oktanty: pytamy raz na start sesji, nie przy każdym rysunku.
 let octants: boolean | undefined
 
 async function isFine($: EngineInterface): Promise<boolean> {
@@ -575,7 +576,7 @@ export const register: Register = on => {
       $.ui.log(`nie zarejestrować /krux: ${String(error)}`)
     }
     $.clock.after(0, () => sweepStore($).catch(error => debug($, 'porządki w magazynie', error)))
-    orcaReset()
+    hostReset()
     orcaSoon($)
     return next(e)
   })
@@ -596,7 +597,7 @@ export const register: Register = on => {
   // /clear, /resume i /branch zerują $.state, a session.start już nie wraca.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     // Nowe id sesji: plik sceny liczy się od nowa, zanim `loadSession` ruszy atomy i zapis.
-    orcaReset()
+    hostReset()
     await loadSession($)
     orcaSoon($)
     return next(e)

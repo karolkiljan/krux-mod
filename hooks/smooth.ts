@@ -18,9 +18,14 @@ export function smooth(grid: readonly string[]): string[] {
   const src = (x: number, y: number) => grid[y]?.[x] ?? '.'
   const room = (x: number, y: number) => {
     const [cx, cy] = [Math.floor(x / CELL_W) * CELL_W, Math.floor(y / CELL_H) * CELL_H]
-    const inks = new Set<string>()
-    for (let dy = 0; dy < CELL_H; dy += 1) for (let dx = 0; dx < CELL_W; dx += 1) inks.add(out[cy + dy]?.[cx + dx] ?? '.')
-    return inks.size <= 2
+    let inks = ''
+    for (let dy = 0; dy < CELL_H; dy += 1) {
+      for (let dx = 0; dx < CELL_W; dx += 1) {
+        const ink = out[cy + dy]?.[cx + dx] ?? '.'
+        if (!inks.includes(ink)) inks += ink
+      }
+    }
+    return inks.length <= 2
   }
   // Zmiana kilku pikseli jednej komórki albo żadna.
   const attempt = (points: readonly (readonly [number, number])[], ink: string) => {

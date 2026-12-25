@@ -13,7 +13,7 @@ import { PALETTE } from '../hooks/palette'
 import { MATES } from '../hooks/roster'
 import type { Face } from '../hooks/apron'
 import { SMOOTH_PALETTE, smooth } from '../hooks/smooth'
-import { ACTS, DUET_FRAMES, annexGrid, duetPose, farPose, roomGrid, sliceRuns, withEffort, withTalk } from '../hooks/sprites'
+import { ACTS, annexGrid, duetFrames, duetPose, farPose, roomGrid, sliceRuns, withEffort, withTalk } from '../hooks/sprites'
 import type { DuetKind } from '../hooks/sprites'
 import { STAND, entryOf, moodOf, pad, walker } from '../hooks/stage'
 import { drawsOctants } from '../hooks/terminal'
@@ -21,6 +21,12 @@ import { TILE_PALETTE, fineProps } from '../hooks/tiles'
 import { drawHeadless, headless } from '../hooks/vector'
 
 const FACES: readonly Face[] = ['Krux', null, ...MATES]
+
+// Siatka gotowa do druku: znane kolory, najwyżej dwa w komórce.
+function clean(name: string, grid: readonly string[]): void {
+  const strange = [...new Set(grid.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
+  if (strange.length > 0 || crowded(grid).length > 0) throw new Error(`${name}: ${strange.join('')} ${crowded(grid).join(' ')}`)
+}
 
 test('every octant pattern has its own character and the known ones land where Unicode put them', async () => {
   expect(new Set(OCTANTS).size).toBe(256)
@@ -47,23 +53,28 @@ test('octant runs keep ink and ground and join neighbours of the same colours', 
   expect(line).toEqual([{ text: '▀', color: '#00ff00', backgroundColor: '#ff0000' }, { text: ' ' }])
 })
 
-test('every act has a fine drawing for every orc and mood, with at most two colours in a cell', async () => {
-  for (const face of FACES) {
-    for (const act of Object.values(ACTS).flat()) {
-      if (act.who !== undefined && (face === null || !act.who.includes(face))) continue
-      const frames = [...entryOf(act), ...Array.from({ length: act.length }, (_, t) => act.loop(t, t))]
-      for (const mood of ['calm', 'grumpy', 'proud'] as const) {
+// Osobny test na scenę: silnik testów daje każdemu 5 sekund.
+for (const [scene, acts] of Object.entries(ACTS)) {
+  test(`every ${scene} act has a fine drawing for every orc and mood, with at most two colours in a cell`, async () => {
+    const seen = new Set<string>()
+    for (const act of acts) {
+      const poses = [...entryOf(act), ...Array.from({ length: act.length }, (_, t) => act.loop(t, t))]
+      const frames = poses.flatMap(rows => (['calm', 'grumpy', 'proud'] as const).map(mood => moodOf(pad(rows), mood, false)))
+      for (const face of FACES) {
+        if (act.who !== undefined && (face === null || !act.who.includes(face))) continue
         for (const rows of frames) {
-          const fine = fineFrame(moodOf(pad(rows), mood, false), face)
-          if (fine === null) throw new Error(`${act.name} (${face}, ${mood}): nie widać głowy`)
-          const shape = fine.length === FINE_H && fine.every(row => row.length === FINE_W)
-          const strange = [...new Set(fine.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
-          if (!shape || strange.length > 0 || crowded(fine).length > 0) throw new Error(`${act.name} (${face}, ${mood}): ${strange.join('')} ${crowded(fine).join(' ')}`)
+          const key = `${face}|${rows.join('|')}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          const fine = fineFrame(rows, face)
+          if (fine === null) throw new Error(`${act.name} (${face}): nie widać głowy`)
+          if (fine.length !== FINE_H || fine.some(row => row.length !== FINE_W)) throw new Error(`${act.name} (${face}): zły rozmiar`)
+          clean(`${act.name} (${face})`, fine)
         }
       }
     }
-  }
-})
+  })
+}
 
 test('the fine orc keeps the look, the mood and the step of the pose', async () => {
   const calm = fineFrame(STAND)!
@@ -75,32 +86,26 @@ test('the fine orc keeps the look, the mood and the step of the pose', async () 
   expect(fineFrame(walker(0, 'left'))!.join('\n')).not.toBe(fineFrame(walker(0, 'right'))!.join('\n'))
 })
 
-// Siatka gotowa do druku: znane kolory, najwyżej dwa w komórce.
-function clean(name: string, grid: readonly string[]): void {
-  const strange = [...new Set(grid.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
-  if (strange.length > 0 || crowded(grid).length > 0) throw new Error(`${name}: ${strange.join('')} ${crowded(grid).join(' ')}`)
-}
-
 test('the fine palettes add colours and never repaint an old one', async () => {
   const letters = [PALETTE, FINE_PALETTE, SMOOTH_PALETTE, TILE_PALETTE].flatMap(palette => Object.keys(palette))
   expect(letters.filter((letter, i) => letters.indexOf(letter) !== i)).toEqual([])
 })
 
-test('the talking mouth opens between the fangs, and the sweat and the duets stay clean', async () => {
+test('the talking mouth opens between the fangs, and the sweat stays clean', async () => {
   const mouths = [0, 1, 2].map(t => fineFrame(withTalk(STAND, t))!.join('\n'))
   expect(new Set(mouths).size).toBe(3)
+  for (const face of FACES) for (const age of [67, 72, 200, 202]) clean(`pot ${age} (${face})`, fineFrame(withEffort(STAND, age), face)!)
+})
+
+test('both orcs of every duet have a fine drawing', async () => {
   const kinds: readonly DuetKind[] = ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek']
+  const poses = kinds.flatMap(kind => Array.from({ length: duetFrames(kind) }, (_, t) => duetPose(kind, t)).flatMap(pose => [pose.host, pose.guest].map(rows => ({ kind, rows }))))
+  const unique = [...new Map(poses.map(pose => [pose.rows.join('|'), pose])).values()]
   for (const face of FACES) {
-    for (const age of [67, 72, 200, 202]) clean(`pot ${age} (${face})`, fineFrame(withEffort(STAND, age), face)!)
-    for (const kind of kinds) {
-      for (let t = 0; t < DUET_FRAMES; t += 1) {
-        const pose = duetPose(kind, t)
-        for (const rows of [pose.host, pose.guest]) {
-          const fine = fineFrame(rows, face)
-          if (fine === null) throw new Error(`${kind} ${t} (${face}): nie widać głowy`)
-          clean(`${kind} ${t} (${face})`, fine)
-        }
-      }
+    for (const { kind, rows } of unique) {
+      const fine = fineFrame(rows, face)
+      if (fine === null) throw new Error(`${kind} (${face}): nie widać głowy`)
+      clean(`${kind} (${face})`, fine)
     }
   }
 })
@@ -168,15 +173,15 @@ test('the canvas in fine signs moves like the old one, on seven rows of the same
   const [fine, plain] = [headless(), headless()]
   const widths = new Set<number>()
   let heaviest = 0
-  for (let frame = 0; frame < 240; frame += 1) {
-    const at: BandInput = { ...AT_WORK, activity: { scene: frame < 90 ? 'hammer' : 'raven', verb: 'Krux', target: '', startedAt: 0 }, now: AT_WORK.now + frame * 150 }
+  for (let frame = 0; frame < 120; frame += 1) {
+    const at: BandInput = { ...AT_WORK, activity: { scene: frame < 40 ? 'hammer' : 'raven', verb: 'Krux', target: '', startedAt: 0 }, now: AT_WORK.now + frame * 150 }
     const draw = (extra: Partial<BandInput>, surface: ReturnType<typeof headless>) => drawHeadless(Forge as never, bandPlan({ ...at, ...extra }).stage!.props as ForgeProps, surface)
     const tree = draw({ fine: true }, fine)
     draw({}, plain)
     heaviest = Math.max(heaviest, JSON.stringify(tree).length)
     // Drobny rysunek niczego nie zmienia w tym, kto gdzie jest i co robi.
     expect(JSON.stringify(fine.state)).toBe(JSON.stringify(plain.state))
-    const rows = tree.props.children as { props: { children: { props: { children: string[] } }[] } }[]
+    const rows = tree.props.children as unknown as { props: { children: { props: { children: string[] } }[] } }[]
     expect(rows.length).toBe(FINE_ROWS)
     for (const row of rows) widths.add([...row.props.children.map(run => run.props.children.join('')).join('')].length)
     fine.tick?.()

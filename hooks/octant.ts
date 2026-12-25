@@ -24,15 +24,20 @@ export const OCTANTS: readonly string[] = (() => {
   return Array.from({ length: 256 }, (_, bits) => String.fromCodePoint(ELSEWHERE.get(bits) ?? next++))
 })()
 
-function cellAt(grid: readonly string[], cx: number, cy: number): string[] {
-  const cells: string[] = []
-  for (let dy = 0; dy < CELL_H; dy += 1) for (let dx = 0; dx < CELL_W; dx += 1) cells.push(grid[cy * CELL_H + dy]?.[cx * CELL_W + dx] ?? '.')
-  return cells
-}
-
-// Kolory komórki: najpierw farba, na końcu przezroczystość.
-function inks(cells: readonly string[]): string[] {
-  return [...new Set(cells)].sort((a, b) => Number(a === '.') - Number(b === '.') || (a < b ? -1 : 1))
+// Kolory komórki: najpierw farba, na końcu przezroczystość. Pas liczy tysiące komórek na klatkę,
+// więc bez zbiorów i tablic pośrednich.
+function inksAt(grid: readonly string[], cx: number, cy: number): string {
+  let paint = ''
+  let clear = false
+  for (let dy = 0; dy < CELL_H; dy += 1) {
+    const row = grid[cy * CELL_H + dy] ?? ''
+    for (let x = cx * CELL_W; x < (cx + 1) * CELL_W; x += 1) {
+      const cell = row[x] ?? '.'
+      if (cell === '.') clear = true
+      else if (!paint.includes(cell)) paint = paint === '' || paint < cell ? paint + cell : cell + paint
+    }
+  }
+  return clear ? `${paint}.` : paint
 }
 
 // Komórki, w których trzeci kolor by przepadł: [kolumna, wiersz, kolory].
@@ -40,8 +45,8 @@ export function crowded(grid: readonly string[]): (readonly [number, number, str
   const out: (readonly [number, number, string])[] = []
   for (let cy = 0; cy * CELL_H < grid.length; cy += 1) {
     for (let cx = 0; cx * CELL_W < (grid[0]?.length ?? 0); cx += 1) {
-      const found = inks(cellAt(grid, cx, cy))
-      if (found.length > 2) out.push([cx, cy, found.join('')])
+      const found = inksAt(grid, cx, cy)
+      if (found.length > 2) out.push([cx, cy, found])
     }
   }
   return out
@@ -51,20 +56,32 @@ export function crowded(grid: readonly string[]): (readonly [number, number, str
 // wtedy, gdy obie rzeczy mają w niej po jednym kolorze; inaczej tło znika z całej komórki, bo trzeci
 // kolor by przepadł. `x`, `y` w pikselach, na siatce komórek.
 export function overlay(back: readonly string[], front: readonly string[], x = 0, y = 0): string[] {
-  const out = back.map(row => [...row])
-  const [cx0, cy0] = [x / CELL_W, y / CELL_H]
+  const out = [...back]
   for (let cy = 0; cy * CELL_H < front.length; cy += 1) {
-    const wide = Math.max(...front.slice(cy * CELL_H, (cy + 1) * CELL_H).map(row => row.length))
-    for (let cx = 0; cx * CELL_W < wide; cx += 1) {
-      const cells = cellAt(front, cx, cy)
-      if (cells.every(cell => cell === '.')) continue
-      const spots = cells.map((cell, i) => ({ cell, row: out[(cy0 + cy) * CELL_H + (i >> 1)], at: (cx0 + cx) * CELL_W + (i & 1) }))
-      const under = new Set(spots.flatMap(({ cell, row, at }) => (cell === '.' ? [row?.[at] ?? '.'] : [])))
-      const shows = under.size === 1 && inks(cells).length === 2
-      for (const { cell, row, at } of spots) if (row !== undefined && at >= 0 && at < row.length && (cell !== '.' || !shows)) row[at] = cell
+    const rows = [0, 1, 2, 3].map(dy => front[cy * CELL_H + dy] ?? '')
+    const under = [0, 1, 2, 3].map(dy => back[y + cy * CELL_H + dy] ?? '')
+    const wide = Math.ceil(Math.max(...rows.map(row => row.length)) / CELL_W) * CELL_W
+    const drawn = ['', '', '', '']
+    for (let cx = 0; cx < wide; cx += CELL_W) {
+      const found = inksAt(rows, cx / CELL_W, 0)
+      // Jedna farba i dziury w niej: przez dziury widać tło, jeśli i ono ma tu jeden kolor.
+      let seen = found.length === 2 && found[1] === '.' ? '' : '.'
+      for (let i = 0; i < CELL_H * CELL_W && seen !== '.'; i += 1) {
+        if ((rows[i >> 1]![cx + (i & 1)] ?? '.') !== '.') continue
+        const cell = under[i >> 1]![x + cx + (i & 1)] ?? '.'
+        seen = seen === '' || seen === cell ? cell : '.'
+      }
+      for (let i = 0; i < CELL_H * CELL_W; i += 1) {
+        const cell = rows[i >> 1]![cx + (i & 1)] ?? '.'
+        drawn[i >> 1] += found === '.' ? (under[i >> 1]![x + cx + (i & 1)] ?? '.') : cell === '.' ? seen : cell
+      }
     }
+    under.forEach((row, dy) => {
+      const at = y + cy * CELL_H + dy
+      if (out[at] !== undefined) out[at] = (row.slice(0, Math.max(0, x)) + drawn[dy]!.slice(Math.max(0, -x)) + row.slice(Math.max(0, x + wide))).slice(0, row.length)
+    })
   }
-  return out.map(row => row.join(''))
+  return out
 }
 
 // Obecny rysunek w drobnej siatce, tej samej wielkości na ekranie: piksel to pół komórki,
@@ -82,11 +99,12 @@ export function octantRuns(grid: readonly string[], colors: Readonly<Record<stri
   for (let cy = 0; cy * CELL_H < grid.length; cy += 1) {
     const runs: Run[] = []
     for (let cx = 0; cx * CELL_W < (grid[0]?.length ?? 0); cx += 1) {
-      const cells = cellAt(grid, cx, cy)
-      const [ink = '.', ground = '.'] = inks(cells)
+      const [ink = '.', ground = '.'] = inksAt(grid, cx, cy)
       const color = colors[ink]
       const backgroundColor = colors[ground]
-      const text = color === undefined ? ' ' : OCTANTS[cells.reduce((bits, cell, i) => (cell === ink ? bits | (1 << i) : bits), 0)]!
+      let bits = 0
+      for (let i = 0; i < CELL_H * CELL_W; i += 1) if (grid[cy * CELL_H + (i >> 1)]?.[cx * CELL_W + (i & 1)] === ink) bits |= 1 << i
+      const text = color === undefined ? ' ' : OCTANTS[bits]!
       const last = runs[runs.length - 1]
       if (last !== undefined && last.color === color && last.backgroundColor === backgroundColor) last.text += text
       else runs.push({ text, ...(color === undefined ? {} : { color }), ...(backgroundColor === undefined ? {} : { backgroundColor }) })

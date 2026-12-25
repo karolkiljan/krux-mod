@@ -35,6 +35,7 @@ const ORIGIN = { kind: 'composer' as const }
 
 // Wszystko, co Claude Code odpowiedziałby modowi, z magazynem w Mapie.
 type Extras = {
+  env?: Record<string, string>
   onOpen?: (request: { id: string; rows?: number }) => void
   settings?: Record<string, unknown>
   plugins?: string[]
@@ -78,6 +79,7 @@ function engine(on: On, saved: Map<string, unknown>, extras: Extras = {}) {
     return { value: extras.paneWaits ? { isPlaced: false, reason: 'test' } : { isPlaced: true } }
   })
   on('session.start', () => ({ cwd: '/work' }))
+  on('env.get', ($, e) => ({ value: extras.env?.[e.name] }))
   const clock = mock.clock(on)
   let spawned = 0
   on('agent.spawn', () => {
@@ -318,6 +320,19 @@ test('while Claude works, the smith hammers above the prompt and names the tool'
   expect(await ui.find({ type: 'Text', text: 'app.ts' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /uderzeń/ })).toBeUndefined()
   expect(await ui.find({ key: 'forge' })).toBeDefined()
+})
+
+test('Ghostty gets the forge in fine signs, one row taller; Orca started from Ghostty and tmux keep the old one', async ($, on) => {
+  const extras: Extras = {}
+  engine(on, new Map(), extras)
+  const ghostty = { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' }
+  for (const [env, height] of [[ghostty, 7], [{ ...ghostty, ORCA_APP_VERSION: '1.4.320' }, 6], [{ TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.5' }, 6], [{}, 6]] as const) {
+    extras.env = env
+    await start($)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect([env, (await ui.find({ key: 'forge' }))?.props.height]).toEqual([env, height])
+    await ui.unmount()
+  }
 })
 
 test('the desktop draws no nameplates or reply rule: they count terminal cells; the band goes as Svg, not as Client', async ($, on) => {
