@@ -118,6 +118,9 @@ const faulted = new Set<string>()
 // Powierzchnie, na których system prosi o mniej ruchu. Wie to tylko płótno `Client`, więc mówi o tym
 // `spacer.ts`; ustawienie Claude Code siedzi osobno, w `still`. Pamięć modułu przeżywa `/clear`.
 const calmSurfaces = new Set<string>()
+// Powierzchnie, na których Krux jest w kuźni: tak mówi jej płótno. Na rozmowie staje dopiero, gdy go
+// tam nie ma, bo dwóch naraz nie ma.
+const inForge = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
@@ -536,12 +539,15 @@ async function isForgeBusy($: EngineInterface, isWorking: boolean): Promise<bool
   return cuesOf(scene).some(cue => cue.until > now)
 }
 
+type Site = { surface: string; viewport?: { isFullscreen?: boolean } }
+
 // Czy Krux chodzi po rozmowie zamiast stać w kuźni: tryb `spacer` w spoczynku, tam, gdzie silnik daje
 // pływające płótno (w terminalu tylko na pełnym ekranie). Przy robocie stoi w kuźni, bo tylko tam widać,
 // co się robi. W bezruchu nie ma spaceru.
-function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes, isStill: boolean, isBusy: boolean): boolean {
-  if (isBusy || isStill || !now.spacer || !now.persona || !now.animacje || faulted.has('spacer.ts')) return false
-  return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
+async function canStroll($: EngineInterface, e: Site, now: KruxModes, isWorking: boolean): Promise<boolean> {
+  if (!now.spacer || !now.persona || !now.animacje || faulted.has('spacer.ts')) return false
+  if (e.surface !== DESK_SURFACE && !(e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)) return false
+  return !(await read($, still)) && !(await isForgeBusy($, isWorking))
 }
 
 // Nieruchome piksele poza płótnem: logo nowej sesji i głowa w trybie `czat`.
@@ -551,10 +557,20 @@ function pixelRows(rows: readonly string[], Box: ClientElements['Box'], Text: Cl
 
 // Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
 // spaceru: bez niego nikt by go nie odwołał, a kuźnia sama pyta swoją powierzchnię.
-function strollOn(e: Parameters<typeof canStroll>[0], now: KruxModes, isStill: boolean, isBusy: boolean): { isStill: boolean; isOut: boolean } {
-  const strolls = canStroll(e, now, isStill, isBusy)
+async function strollOn($: EngineInterface, e: Site, now: KruxModes, isWorking: boolean): Promise<{ isStill: boolean; isOut: boolean }> {
+  const strolls = await canStroll($, e, now, isWorking)
   const isCalm = strolls && calmSurfaces.has(e.surface)
-  return { isStill: isStill || isCalm, isOut: strolls && !isCalm }
+  return { isStill: (await read($, still)) || isCalm, isOut: strolls && !isCalm }
+}
+
+// Meldunek kuźni, czy jest w niej Krux. Bez płótna (zwinięty pas, `kowal off`, ciasne okno, awaria) nie
+// ma go tam na pewno. Gdy wyszedł, rozmowa rysuje się od nowa: z zegara, bo melduje też rysunek pasa.
+function markForge($: EngineInterface, surface: string, now: KruxModes, data: unknown): void {
+  const isIn = (data as { isKruxIn?: unknown } | null | undefined)?.isKruxIn === true
+  if (isIn === inForge.has(surface)) return
+  if (isIn) inForge.add(surface)
+  else inForge.delete(surface)
+  if (!isIn && now.spacer) $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
 export const register: Register = on => {
@@ -762,10 +778,12 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Płótno spaceru mówi, czy system ogranicza ruch. Wtedy zostaje puste, a Krux wraca do kuźni w
-  // pasie; samo płótno stoi dalej, bo tylko ono powie, że ruch znów wolno.
+  // Meldunki płócien. Kuźnia mówi, czy jest w niej Krux. Spacer mówi, czy system ogranicza ruch: wtedy
+  // zostaje pusty, a Krux wraca do kuźni w pasie; samo płótno stoi dalej, bo tylko ono powie, że ruch
+  // znów wolno.
   on('ui.message', async ($, e, next) => {
     const { surface } = e
+    if (e.component === 'AbovePrompt' && e.element === 'forge') markForge($, surface, await read($, modes), e.data)
     if (e.component === 'BesidePrompt' && e.element === 'spacer') {
       const isReduced = (e.data as { isMotionReduced?: unknown } | null)?.isMotionReduced === true
       if (isReduced !== calmSurfaces.has(surface)) {
@@ -875,15 +893,18 @@ export const register: Register = on => {
   // tym, kto ostatnio coś zrobił. Plan liczy `band.ts`; tu tylko stan i elementy.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const desk = e.surface === DESK_SURFACE
-    // Zwinięty pas: silnik dalej prosi o drzewo, ale nic z niego nie pokazuje.
-    if (e.props.hasSurvey || e.props.isCollapsed === true || (e.surface !== GRID_SURFACE && !desk)) return next(e)
     const now = await read($, modes)
     const { isWorking } = e.props
-    if (!now.persona || !now.animacje || (!isWorking && !now.kowal)) return next(e)
+    // Zwinięty pas: silnik dalej prosi o drzewo, ale nic z niego nie pokazuje.
+    const isHidden = e.props.hasSurvey || e.props.isCollapsed === true || (e.surface !== GRID_SURFACE && !desk)
+    if (isHidden || !now.persona || !now.animacje || (!isWorking && !now.kowal)) {
+      markForge($, e.surface, now, null)
+      return next(e)
+    }
     const table = $.ui.resolve(e)
     const hasClient = 'Client' in table && !faulted.has('forge.ts')
     // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi bez niego, a pas trzyma wysokość.
-    const { isStill, isOut } = strollOn(e, now, await read($, still), await isForgeBusy($, isWorking))
+    const { isStill, isOut } = await strollOn($, e, now, isWorking)
     const scene = await read($, crew)
     const chronicle = await read($, lore)
     const plan = bandPlan({
@@ -915,6 +936,7 @@ export const register: Register = on => {
     // Kreska nad pasem oddziela go od odpowiedzi i zabiera jeden wiersz; Desktop oddziela go sam.
     const rule = plan.rule && !desk ? [Text({ dimColor: true, wrap: 'truncate-end', children: ['─'.repeat(Math.max(1, e.props.bodyColumns))] })] : []
     if (plan.stage === null || !(desk || hasClient)) {
+      markForge($, e.surface, now, null)
       const caption = [[plan.verb, plan.target].filter(Boolean).join(' '), plan.tally].filter(Boolean).join(' · ')
       return Box({ flexDirection: 'column', children: [...rule, Text({ dimColor: true, wrap: 'truncate-end', children: [`⚒ ${caption}`] }), theirs] })
     }
@@ -925,7 +947,9 @@ export const register: Register = on => {
     const whole = (line: RenderElement) => Box({ flexShrink: 0, children: [line] })
     const captionRow = () => Box({ flexDirection: 'row', columnGap: CAPTION_GAP, ...(desk ? {} : { height: 1 }), children: [whole(verb), ...targets, ...tally.map(whole)] })
     if (desk && 'Svg' in table) {
-      const art = table.Svg({ ...(await deskArt($, `band:${e.requestId}`, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
+      const site = `band:${e.requestId}`
+      const art = table.Svg({ ...(await deskArt($, site, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
+      markForge($, e.surface, now, desks.get(site)?.surface.posted)
       return Box({ flexDirection: 'column', children: [captionRow(), art, theirs] })
     }
     const forge = table.Client({ key: 'forge', module: './forge.ts', props: plan.stage.props, width: plan.stage.width, height: plan.stage.height })
@@ -954,8 +978,8 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
-    if (!canStroll(e, now, await read($, still), await isForgeBusy($, isWorking)) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows) return next(e)
-    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE }
+    if (!('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || !(await canStroll($, e, now, isWorking))) return next(e)
+    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, waits: inForge.has(e.surface) }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
     return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
   })
@@ -966,7 +990,7 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const { isStill } = strollOn(e, now, await read($, still), await isForgeBusy($, e.props.isWorking))
+    const { isStill } = await strollOn($, e, now, e.props.isWorking)
     const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
     const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)

@@ -101,13 +101,14 @@ test('nobody is proud of tests or a build whose result nobody has seen', async (
     expect([command, seen(command, '1')]).toEqual([command, null])
     expect([command, seen(command, '1', true)]).toEqual([command, null])
   }
-  // Widoczne podsumowanie mówi za kod, a budowanie bez błędu w widocznym wyjściu się udało.
-  expect(seen('for i in 1 2; do bin/rails test | tail -1; done', '6 runs, 122 assertions, 0 failures, 0 errors, 0 skips')).toBe('test-pass')
+  // Zamiast kodu mówi podsumowanie, ale za każdy przebieg osobno, a budowanie musi samo powiedzieć, że się udało.
+  const green = '6 runs, 122 assertions, 0 failures, 0 errors, 0 skips'
+  expect(seen('bin/rails test | tail -1', green)).toBe('test-pass')
+  expect(seen('for i in 1 2; do bin/rails test | tail -1; done', green)).toBe(null)
   expect(seen('npm test > log; tail log', ' 3 pass\n 1 fail')).toBe('test-fail')
-  expect(seen('npx tsc -p . | head', '')).toBe('build-pass')
+  expect(seen('npx tsc -p . | tail -2', "    Type 'string' is not assignable to type 'number'.")).toBe(null)
   expect(seen('npm run build > log; tail log', 'a.ts(1,1): error TS2304: x')).toBe('build-fail')
   expect(seen('bin/rubocop app | tail -1', '5 files inspected, 2 offenses detected, 2 offenses autocorrectable')).toBe('build-fail')
-  expect(seen('bin/rubocop -a app | tail -1', '5 files inspected, 2 offenses detected, 2 offenses corrected')).toBe('build-pass')
   expect(seen('bin/rubocop app | tail -1', '5 files inspected, no offenses detected')).toBe('build-pass')
 })
 

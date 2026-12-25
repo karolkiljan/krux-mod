@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { inBackground, isCommitCommand, onlyReads, resultOf, shellKind, shellWork } from '../hooks/shell'
+import { inBackground, isCommitCommand, onlyReads, proofOf, shellKind, shellWork } from '../hooks/shell'
 
 test('shell commands are told apart by kind', () => {
   for (const [command, kind] of [
@@ -161,6 +161,8 @@ test('a command that writes a file is an edit and names the file', () => {
     ['cat a &> b.log', 'b.log'],
     ['git apply poprawka.diff', 'poprawka.diff'],
     ["git apply <<'EOF'\n--- a/src/x.rb\n+++ b/src/x.rb\n@@ -1 +1 @@\nEOF", 'x.rb'],
+    // Łatka, która kasuje plik, ma nazwę tylko po stronie „przed”.
+    ["git apply <<'EOF'\n--- a/src/x.rb\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\nEOF", 'x.rb'],
     // Nazwa składana w skrypcie jest nieznana, więc podpis jej nie zgaduje.
     ["python3 - <<'PY'\nopen(f'{x}.ts','w').write(s)\nPY", 'python3'],
     ["python3 - <<'PY'\nopen(os.path.join(d, 'x.ts'), 'w').write(s)\nPY", 'python3'],
@@ -168,6 +170,9 @@ test('a command that writes a file is an edit and names the file', () => {
   // Skrypt, który tylko czyta, oraz przeróbka z testami za nią to nie samo kucie.
   expect(shellKind("python3 - <<'PY'\nprint(open('a').read())\nPY")).toBe('dig')
   expect(shellKind("python3 - <<'PY'\nprint(open(os.path.join(root, 'app/x.rb')).read())\nPY")).toBe('dig')
+  expect(shellKind("node - <<'JS'\nwindow.open(url, '_blank', 'width=400')\nJS")).toBe('dig')
+  // Cyfra na końcu nazwy to nie numer strumienia: `list2>out` zapisuje zwykłe wyjście.
+  expect(shellKind('cat list2>out')).toBe('shape')
   // Do pliku idą tu same błędy albo nic, więc to dalej odczyt.
   for (const command of ['cat a.log 2>err.log', 'cat a.log 2>> err.log', 'cat a.log >&2', 'cat a.log >> /dev/stderr', 'cat a.log >/dev/null']) expect([command, shellKind(command), onlyReads(command)]).toEqual([command, 'runes', true])
   expect(shellWork("sed -i '' 's/a/b/' a.ts && npm test")).toEqual({ kind: 'test', target: 'npm test' })
@@ -242,6 +247,12 @@ test('a short sleep waits only in a loop that looks out for something', () => {
     ['for i in 1 2; do ./gotowe.sh && { echo ok; exit 0; }; sleep 2; done', 'wait'],
     ['for a in 1 2; do until ./gotowe.sh; do sleep 2; done; done', 'wait'],
     ['while ! ./gotowe.sh; do sleep 2; done', 'wait'],
+    // `read` bierze kolejne wiersze listy, więc to ta sama praca z przerwami co `for`.
+    ['ls | while IFS= read -r f; do ./x.sh "$f"; sleep 2; done', 'dig'],
+    // `|| exit 1` ucieka po błędzie, a `|| break` po `kill -0` znaczy, że proces już skończył.
+    ['for f in a b; do ./x.sh $f || exit 1; sleep 2; done', 'dig'],
+    ['for f in a b; do ./x.sh $f || exit; sleep 2; done', 'dig'],
+    ['for i in 1 2 3; do kill -0 $PID || break; sleep 5; done', 'wait'],
   ] as const) expect([command, shellKind(command)]).toEqual([command, kind])
 })
 
@@ -318,44 +329,64 @@ test('a run left in the background has no result, also inside a group', () => {
 // Kod 0 pętli, warunku, potoku albo następnej komendy to nie kod testów. Bez tego padłe testy robiły
 // zieloną kreskę przy odpowiedzi.
 test('the exit code tells about the leading work only when nothing after it can change it', () => {
-  for (const [command, result] of [
-    ['npm test', 'exit'],
-    ['cd a && CI=1 npm test', 'exit'],
-    ['npm test && echo ok', 'exit'],
-    ['npm test &&\n  echo ok;', 'exit'],
-    ['(cd a && npm test)', 'exit'],
-    ['bash -lc "cd a && npm test"', 'exit'],
-    ['npm test > log 2>&1', 'exit'],
-    ['npm test 2>&1 | tail -5', 'output'],
-    ['npm test |& tail -5', 'output'],
-    ['npm test; echo $?', 'output'],
-    ['npm test\ngit status', 'output'],
-    ['npm test || echo padły', 'output'],
-    ['npm test && echo ok || echo padły', 'output'],
-    ['[ -d x ] || npm test', 'output'],
-    ['! npm test', 'output'],
-    ['npm test & wait', 'output'],
-    ['for i in 1 2 3; do npm test; done', 'output'],
-    ['if npm test; then echo ok; fi', 'output'],
-    ['bash -c "npm test; echo koniec"', 'output'],
+  for (const command of ['npm test', 'cd a && CI=1 npm test', 'npm test && echo ok', 'npm test &&\n  echo ok;', '(cd a && npm test)', 'bash -lc "cd a && npm test"', 'npm test > log 2>&1']) expect([command, proofOf(command).ownsExit]).toEqual([command, true])
+  for (const command of [
+    'npm test 2>&1 | tail -5',
+    'npm test |& tail -5',
+    'npm test; echo $?',
+    'npm test\ngit status',
+    'npm test || echo padły',
+    'npm test && echo ok || echo padły',
+    '[ -d x ] || npm test',
+    '! npm test',
+    'npm test & wait',
+    'for i in 1 2 3; do npm test; done',
+    'if npm test; then echo ok; fi',
+    'bash -c "npm test; echo koniec"',
     // Z dwóch takich samych robót liczy się ta, o której wiadomo mniej.
-    ['npx tsc -p a; npx tsc -p b', 'output'],
-    ['npx tsc -p a > /dev/null; npx tsc -p b', 'unknown'],
-    ['npm test > log 2>&1; echo $?', 'unknown'],
-    ['if npm test >/dev/null 2>&1; then echo ok; fi', 'unknown'],
-    ['for i in 1 2 3; do npm test &> /tmp/l$i; done', 'unknown'],
-    ['(npm run build) >& log; tail log', 'unknown'],
-    ['bash -c "npm run build" > log; tail log', 'unknown'],
-    ['npx tsc -p . | tee log > /dev/null', 'unknown'],
-    ['npx tsc -p . 2>&1 | grep -c error', 'unknown'],
-    ['npx tsc -p . | wc -l', 'unknown'],
-    // Te przekierowania nie chowają wyjścia.
-    ['npx tsc -p . 2> err.log | head', 'output'],
-    ['npx tsc -p . >&2; echo', 'output'],
-    ['npx tsc -p . > /dev/stderr; echo', 'output'],
-    ['npx eslint --rule "a > b" . | tail', 'output'],
-    ['npx tsc -p . | grep error', 'output'],
-  ] as const) expect([command, resultOf(command)]).toEqual([command, result])
+    'npx tsc -p a; npx tsc -p b',
+  ]) expect([command, proofOf(command).ownsExit]).toEqual([command, false])
+})
+
+test('the end of the output shows only when nothing hides it on the way', () => {
+  for (const command of ['npm test; echo $?', 'npm test 2>&1 | tail -5', 'npm test | tee log | tail -5', 'npm test >&2; echo', 'npm test > /dev/stderr; echo', 'npx vitest -t "a > b" | tail', '(cd a && npm test) | tail -5', 'bash -c "npm test" | tail -5']) expect([command, proofOf(command).seesEnd]).toEqual([command, true])
+  for (const command of [
+    'npm test | head -5',
+    'npm test | grep ok',
+    'npm test | tail -5 | grep ok',
+    'npm test > log 2>&1; echo $?',
+    'npm test &> log; tail log',
+    'npm test 2> /dev/null | tail -5',
+    '(npm test) >& log; tail log',
+    'bash -c "npm test" > log; tail log',
+    'bash -c "npm test | head -5"',
+    'npm test | tee log > /dev/null',
+    '(npm test; echo koniec) | grep ok',
+    '{ npm test; echo koniec; } > log',
+    'npx vitest run a; npx vitest run b | head -5',
+  ]) expect([command, proofOf(command).seesEnd]).toEqual([command, false])
+})
+
+test('in a loop, a function and a script nobody knows how many runs there were', () => {
+  for (const [command, runs] of [
+    ['npm test', 1],
+    ['npx tsc -p . | tail; git status', 1],
+    ['npx vitest run a | tail -3; npx vitest run b | tail -3', 2],
+    ['bash -c "npx tsc -p a; npx tsc -p b"', 2],
+    ['for d in a b; do bash -c "npx tsc -p $d" | tail; done', Infinity],
+    ['for i in 1 2 3; do npm test; done; npx vitest run', Infinity],
+    ['while read -r f; do npx vitest run $f; done < lista', Infinity],
+    ['t() { npx vitest run "$1"; }; t a; t b', Infinity],
+    ['function t {\n  npx vitest run "$1" | tail -3\n}\nt a', Infinity],
+    ['ls *.rb | xargs -n1 ruby -c | tail -1', Infinity],
+    ['npm test --workspaces | tail -5', Infinity],
+    // Kroki skryptu: pierwszy powie „gotowe”, a drugi padnie.
+    ['npm run build | head -20', Infinity],
+    ['make | tail', Infinity],
+    // Funkcja obok i grupa niczego nie powtarzają.
+    ['q() { psql -c "$1"; }; npx vitest run', 1],
+    ['{ npx vitest run; echo koniec; }', 1],
+  ] as const) expect([command, proofOf(command).runs]).toEqual([command, runs])
 })
 
 // Pas czyta każdą komendę, także uciętą i dziwną. Wyjątek gubiłby scenę, a wolny wzorzec zatrzymał
@@ -367,7 +398,7 @@ test('any command, also broken or huge, is read quickly and without an error', (
     onlyReads(command)
     inBackground(command)
     isCommitCommand(command)
-    resultOf(command)
+    proofOf(command)
   }
   const started = performance.now()
   for (const long of [

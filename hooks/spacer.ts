@@ -15,6 +15,8 @@ export type SpacerProps = {
   outing: number
   // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo półbloki mają tam przerwy.
   fine: boolean
+  // Krux jest jeszcze w kuźni: dwóch naraz nie ma, więc na rozmowie go nie widać.
+  waits: boolean
 }
 
 // Mniejsze płótno nie mieści orka z zapasem na skok.
@@ -30,10 +32,8 @@ const NAP_AFTER = 200
 const NAP_FRAMES = 260
 const HOP_FRAMES = 6
 const POKES = 3
-// Tyle klatek idzie z kuźni: najdłużej, ile w pasie zajmuje mu odbiór ostatniego zwoju, odniesienie
-// sprzętu i droga do drzwi (test), bo dwóch Kruxów naraz nie ma. Krótka przerwa między turami nie
-// wystawia go wcale.
-export const WAY_FRAMES = 120
+// Tyle klatek idzie z drzwi kuźni na rozmowę.
+export const WAY_FRAMES = 30
 // Klatki dwóch wyjść nie zachodzą na siebie, więc los (`chance`) za każdym razem jest inny.
 const OUTING_FRAMES = 100_000
 const SULK_FRAMES = 100
@@ -245,12 +245,12 @@ export function poseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
   return rows.length === 0 ? null : { rows, x: me.x, y: y - rows.length }
 }
 
-// `told`: ostatni meldunek o ograniczonym ruchu; przy `true` płótno jest puste i stoi.
-type SpacerState = { me: Walker; beat: number; told: boolean }
+// `told`: ostatni meldunek o ograniczonym ruchu; przy `true` płótno jest puste i stoi. `waits`: jak w propsach.
+type SpacerState = { me: Walker; beat: number; told: boolean; waits: boolean }
 
 const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
   const start = props.outing * OUTING_FRAMES
-  const state = surface.state ?? { me: firstWalker(start), beat: start, told: surface.isMotionReduced }
+  const state = surface.state ?? { me: firstWalker(start), beat: start, told: surface.isMotionReduced, waits: props.waits }
   // O bezruchu z systemu wie tylko powierzchnia: hook dowiaduje się od płótna i stawia Kruxa w kuźni.
   const isNews = surface.state === undefined || state.told !== surface.isMotionReduced
   if (isNews) surface.post({ isMotionReduced: surface.isMotionReduced })
@@ -261,6 +261,11 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
     surface.every(FRAME_MS, () => {
       const now = surface.state
       if (now === undefined || now.told) return
+      // Droga z kuźni liczy się od chwili, gdy z niej wyszedł.
+      if (now.waits) {
+        if (now.me.act.kind !== 'hide') surface.setState({ ...now, me: firstWalker(beat) })
+        return
+      }
       // Gdy nikt nie patrzy na okno, Krux kończy ruch i staje. Z kuźni wychodzi i wtedy: w pasie go już nie ma.
       const { kind } = now.me.act
       if (!surface.isWindowFocused && (kind === 'stand' || kind === 'sit' || kind === 'nap')) return
@@ -274,8 +279,8 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
       if (me !== now.me) surface.setState({ ...now, me, beat })
     })
   }
-  if (isNews) surface.setState({ ...state, told: surface.isMotionReduced })
-  const pose = surface.isMotionReduced ? null : poseOf(state.me, props.mood, state.beat)
+  if (isNews || state.waits !== props.waits) surface.setState({ ...state, told: surface.isMotionReduced, waits: props.waits })
+  const pose = surface.isMotionReduced || props.waits ? null : poseOf(state.me, props.mood, state.beat)
   surface.onPointer(event => {
     const now = surface.state
     if (event.type !== 'down' || now === undefined || now.me.act.kind === 'hide') return
