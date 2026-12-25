@@ -411,14 +411,18 @@ function isHeld(state: DeskState): boolean {
 
 const DESKS_LIMIT = 4
 
+function dropDesk(site: string): void {
+  desks.get(site)?.timer?.cancel()
+  desks.delete(site)
+}
+
 async function deskArt<P>($: EngineInterface, site: string, module: (props: P, surface: never) => unknown, props: P, alt: string): Promise<{ source: string; alt: string }> {
   await read($, deskFrame)
   const desk = desks.get(site) ?? { surface: headless(), timer: null, drawnAt: 0 }
   desks.set(site, desk)
-  for (const [old, gone] of desks) {
+  for (const old of desks.keys()) {
     if (desks.size <= DESKS_LIMIT) break
-    gone.timer?.cancel()
-    desks.delete(old)
+    dropDesk(old)
   }
   const tree = drawHeadless(module, props, desk.surface)
   const state = desk.surface.state as DeskState
@@ -897,8 +901,16 @@ export const register: Register = on => {
     const { isWorking } = e.props
     // Zwinięty pas: silnik dalej prosi o drzewo, ale nic z niego nie pokazuje.
     const isHidden = e.props.hasSurvey || e.props.isCollapsed === true || (e.surface !== GRID_SURFACE && !desk)
-    if (isHidden || !now.persona || !now.animacje || (!isWorking && !now.kowal)) {
+    const site = `band:${e.requestId}`
+    // Pas bez płótna: Kruxa w kuźni nie ma, a płótno zaczyna potem od nowa, jak `Client` w terminalu. Inaczej
+    // Krux, który po ankiecie był już na rozmowie, kończyłby jeszcze w kuźni przerwane wyjście. O ten sam
+    // pas pyta też telefon z tą samą rozmową, więc płótna Desktopu nie rusza nikt poza Desktopem.
+    const closeForge = () => {
+      if (desk) dropDesk(site)
       markForge($, e.surface, now, null)
+    }
+    if (isHidden || !now.persona || !now.animacje || (!isWorking && !now.kowal)) {
+      closeForge()
       return next(e)
     }
     const table = $.ui.resolve(e)
@@ -936,7 +948,7 @@ export const register: Register = on => {
     // Kreska nad pasem oddziela go od odpowiedzi i zabiera jeden wiersz; Desktop oddziela go sam.
     const rule = plan.rule && !desk ? [Text({ dimColor: true, wrap: 'truncate-end', children: ['─'.repeat(Math.max(1, e.props.bodyColumns))] })] : []
     if (plan.stage === null || !(desk || hasClient)) {
-      markForge($, e.surface, now, null)
+      closeForge()
       const caption = [[plan.verb, plan.target].filter(Boolean).join(' '), plan.tally].filter(Boolean).join(' · ')
       return Box({ flexDirection: 'column', children: [...rule, Text({ dimColor: true, wrap: 'truncate-end', children: [`⚒ ${caption}`] }), theirs] })
     }
@@ -947,7 +959,6 @@ export const register: Register = on => {
     const whole = (line: RenderElement) => Box({ flexShrink: 0, children: [line] })
     const captionRow = () => Box({ flexDirection: 'row', columnGap: CAPTION_GAP, ...(desk ? {} : { height: 1 }), children: [whole(verb), ...targets, ...tally.map(whole)] })
     if (desk && 'Svg' in table) {
-      const site = `band:${e.requestId}`
       const art = table.Svg({ ...(await deskArt($, site, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
       markForge($, e.surface, now, desks.get(site)?.surface.posted)
       return Box({ flexDirection: 'column', children: [captionRow(), art, theirs] })

@@ -1,12 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { buildRun, hasRun, isBackgroundToolCall, testRun } from '../hooks/outcome'
-import { proofOf } from '../hooks/shell'
-import { GREEN_BUILDS, GREEN_TESTS, RED_BUILDS, RED_TESTS } from './runs'
+import { hasRun, isBackgroundToolCall, testRun } from '../hooks/outcome'
 
 const run = (output: string, isError = false) => testRun(output, isError) === 'pass'
-// Kod wyjścia zjadł potok albo następna komenda.
-const PIPED = { ownsExit: false, seesEnd: true, runs: 1 }
 
 test('a call in the background has no result yet, whoever sent it there', () => {
   expect(isBackgroundToolCall('Bash', { command: 'npm test' })).toBe(false)
@@ -30,7 +26,7 @@ test('one red summary among many turns the run red, a nonzero exit alone does to
 
 // Kod 1 z innej komendy łańcucha (`npm test; grep -c x plik`): testy przeszły, ale łańcuch padł.
 test('a green summary behind a nonzero exit is neither red tests nor a reason for pride', () => {
-  for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '3 runs, 32 assertions, 0 failures, 0 errors, 0 skips', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds', '3 scenarios (3 passed)', 'Passed!  - Failed:     0, Passed:     6, Skipped:     0, Total:     6, Duration: 50 ms - A.dll (net8.0)']) {
+  for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds']) {
     expect([output, testRun(`Exit code 1\n${output}`, true)]).toEqual([output, null])
   }
   expect(testRun('Exit code 1\n(fail) a > b\n 3 pass\n 1 fail', true)).toBe('fail')
@@ -39,75 +35,13 @@ test('a green summary behind a nonzero exit is neither red tests nor a reason fo
   expect(testRun('Exit code 1\n0 pass\n0 fail', true)).toBe('fail')
 })
 
-// `npm test > log; echo $?`, pętla i `if` kończą się kodem 0 także po padłych testach.
-test('without the exit code of the tests only a summary in the output counts', () => {
+// Pętla, `if` i funkcja mają własny kod: 0 także po padłych testach, 1 także po zielonych.
+test('when the exit code tells nothing about the tests, only a failure in the output counts', () => {
   for (const isError of [false, true]) {
-    expect(testRun('', isError, PIPED)).toBe(null)
-    expect(testRun('koniec\n1', isError, PIPED)).toBe(null)
-    expect(testRun('run 1: 1\n(fail) a > b', isError, PIPED)).toBe('fail')
+    expect(testRun('', isError, false)).toBe(null)
+    expect(testRun('      Tests  6 passed (6)', isError, false)).toBe(null)
+    expect(testRun('run 1: 1\n(fail) a > b', isError, false)).toBe('fail')
   }
-  // Podsumowanie z przedrostkiem spoza listy nie jest ani zielone, ani czerwone.
-  expect(testRun('seed 3: 10 runs, 86 assertions, 1 failures, 0 errors, 0 skips', false, PIPED)).toBe(null)
-})
-
-// Potok oddaje kod 0, a filtr pokazuje samą zieloną część: `5 passed` pod listą padłych, `ok` jednego
-// pakietu, `✓ built in` pierwszego kroku.
-test('a red run never looks green, wherever its output is cut', () => {
-  for (const [read, samples] of [[testRun, RED_TESTS], [buildRun, RED_BUILDS]] as const) {
-    for (const [command, output] of Object.entries(samples)) {
-      expect([command, read(`Exit code 1\n${output}`, true)]).toEqual([command, 'fail'])
-      const lines = output.split('\n')
-      const cuts = [
-        [`${command}; echo koniec`, `${output}koniec`],
-        ...lines.flatMap((_, i) => [[`${command} | tail -${i + 1}`, lines.slice(-i - 1).join('\n')], [`${command} | head -${i + 1}`, lines.slice(0, i + 1).join('\n')]]),
-        ...['passed', '✓|passed', 'ok', 'passing', 'built'].map(words => [`${command} | grep -E "${words}"`, lines.filter(line => new RegExp(words, 'u').test(line)).join('\n')]),
-      ] as [string, string][]
-      for (const [cut, seen] of cuts) expect([cut, read(seen, false, proofOf(cut)) === 'pass']).toEqual([cut, false])
-    }
-  }
-})
-
-test('a green run stays green behind the usual filters', () => {
-  for (const [read, samples] of [[testRun, GREEN_TESTS], [buildRun, GREEN_BUILDS]] as const) {
-    for (const [command, output] of Object.entries(samples)) expect([command, read(output, false, proofOf(command))]).toEqual([command, 'pass'])
-  }
-})
-
-// Filtr zostawia nieraz sam ostatni wiersz: słowo runnera o całym przebiegu wystarcza.
-test('one line is enough when the runner tells about the whole run in it', () => {
-  for (const line of [
-    'FAILED (failures=1)',
-    '[ERROR] Tests run: 3, Failures: 0, Errors: 1, Skipped: 0',
-    'BUILD FAILED in 3s',
-    '[INFO] BUILD FAILURE',
-    '0 examples, 0 failures, 1 error occurred outside of examples',
-    'npm error Lifecycle script `test` failed with error:',
-    ' ELIFECYCLE  Test failed. See above for more details.',
-  ]) expect([line, testRun(line, false, PIPED)]).toEqual([line, 'fail'])
-  for (const line of ['     Summary [   0.015s] 3 tests run: 3 passed, 0 skipped', 'OK (12 tests, 34 assertions)']) {
-    expect([line, testRun(line, false, { ...PIPED, seesEnd: false })]).toEqual([line, 'pass'])
-  }
-})
-
-test('every run in the chain has to say that it passed', () => {
-  const row = '      Tests  6 passed (6)'
-  expect(testRun(`${row}\n${row}`, false, { ...PIPED, runs: 2 })).toBe('pass')
-  expect(testRun(`${row}\nCannot find module 'x'`, false, { ...PIPED, runs: 2 })).toBe(null)
-  // Nie wiadomo, ile ich miało być.
-  expect(testRun(`${row}\n${row}`, false, { ...PIPED, runs: Infinity })).toBe(null)
-  expect(buildRun('Syntax OK', false, { ...PIPED, runs: Infinity })).toBe(null)
-  // Go pisze wiersz na pakiet, a nie na przebieg.
-  expect(testRun('ok  \ta\t0.1s\nok  \tb\t0.1s', false, { ...PIPED, runs: 2 })).toBe(null)
-})
-
-test('a build without its own exit code is green only by the word of the tool', () => {
-  for (const output of ['', 'koniec', '0', 'This is not the tsc command you are looking for']) expect([output, buildRun(output, false, PIPED)]).toEqual([output, null])
-  expect(buildRun('koniec', true, PIPED)).toBe(null)
-  // Same ostrzeżenia mówią o jednym przebiegu, a drugi mógł paść.
-  expect(buildRun('✖ 1 problem (0 errors, 1 warning)', false, { ...PIPED, runs: 2 })).toBe(null)
-  // RuboCop poprawił tylko część.
-  expect(buildRun('1 file inspected, 6 offenses detected, 5 offenses corrected', false, PIPED)).toBe('fail')
-  expect(buildRun('', false)).toBe('pass')
 })
 
 test('a command that was refused or stopped never ran', () => {

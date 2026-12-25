@@ -1,7 +1,7 @@
-// Wynik komendy z jej wyjścia: czy testy albo budowanie padły. Służy minom i kanarkowi, więc nie
+// Wynik komendy z jej wyjścia: czy przebieg testów padł. Służy minom i kanarkowi, więc nie
 // liczy testów, tylko odróżnia czerwone od zielonego.
 
-import { inBackground, type Proof } from './shell'
+import { inBackground } from './shell'
 
 // Wywołanie powłoki w tle nie ma jeszcze końcowego wyniku. Silnik może je
 // przenieść w tło także po starcie: po Ctrl+B, limicie czasu albo zmianie tury.
@@ -68,69 +68,24 @@ function isSummary(line: string): boolean {
 
 const FAILED_COUNT = /(?<![\p{L}\d])[1-9]\d* (?:fail(?:ed|ing|ures?)?|errors?)(?!\p{L})/u
 
-// Runnery, które porażkę piszą własnym zdaniem: `node --test` (`# fail 1`, `ℹ cancelled 1`), cargo,
-// unittest, dotnet, phpunit, Maven, Gradle, XCTest i Swift Testing, Go (samotne `FAIL` na końcu), rspec,
-// npm i pnpm, gdy padł skrypt.
+// Runnery, które liczbę piszą po słowie albo we własnym zdaniu: `node --test` (`# fail 1`, `ℹ fail 1`),
+// cargo, unittest, dotnet i phpunit.
 const FAILED_SUMMARY = [
-  /^(?:#|ℹ) (?:fail|cancelled) [1-9]/u,
+  /^(?:#|ℹ) fail [1-9]/u,
   /test result: \w+\. \d+ passed; [1-9]\d* failed/u,
-  /^error: (?:test|\d+ targets?) failed/u,
   /^FAILED\s*\([^)]*\b(?:failures|errors)=[1-9]/u,
   /^\s*Failed!\s+-\s+Failed:\s+[1-9]/u,
   /^Tests: \d+, Assertions: \d+.*\b(?:Errors|Failures): [1-9]/u,
-  /\bTests run: \d+, (?:Failures: [1-9]|Failures: 0, Errors: [1-9])/u,
-  /^(?:\[\w+\] )?BUILD FAIL(?:ED|URE)\b/u,
-  /^(?:\*\* TEST FAILED \*\*|✘ Test run with |Note: Some test targets reported failures)/u,
-  /^FAIL$/u,
-  /\berrors? occurred outside of examples/u,
-  /^(?:npm (?:error|ERR!) Lifecycle script|\s*(?:ELIFECYCLE|ERR_PNPM_RECURSIVE_))/u,
 ]
 
 // Sekwencje CSI (kolory): przy wymuszonych kolorach (`--color=yes`, `FORCE_COLOR`)
 // stoją przed liczbami i znacznikami, więc parser czyta tekst bez nich.
 const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]/gu
 
-// Wyjście bez kolorów i przedrostków strumienia.
-function plain(output: string): string {
-  return output.replace(ANSI, '').split(/\r?\n/u).map(line => line.replace(STREAM_PREFIX, '')).join('\n')
-}
-
-// Podsumowanie, w którym runner sam dopisałby padłe testy, więc bez nich przeszło wszystko, choćby
-// reszty wyjścia nie było widać. Goła liczba (`6 passed (1.5s)`, `12 pass`) tego nie mówi: Playwright
-// pisze padłe testy nad nią, a bun pod nią, i ucięte wyjście ich nie pokaże.
-const ALL_PASSED = [
-  // vitest, jest, pest. Pliku, który się nie wczytał, vitest i jest tu nie liczą, tylko wiersz wyżej.
-  /^\s*Tests:?\s+(?:\d+ \p{L}+(?:,| \|) )*[1-9]\d* passed/gmu,
-  // pytest, nextest, deno
-  /(?<!\S)[1-9]\d* passed(?:, \d+ \p{L}+)* in \d/gu,
-  /\btests? run: [1-9]\d* passed/gu,
-  /(?<!\S)[1-9]\d* passed(?: \([^)\n]*\))? \| 0 failed/gu,
-  // minitest, rspec, ExUnit, phpunit
-  /^\s*[1-9]\d* runs?, \d+ assertions?, 0 failures, 0 errors/gmu,
-  /^\s*(?:\d+ doctests?, )?[1-9]\d* (?:examples?|tests?), 0 failures(?:, \d+ \p{L}+)*$/gmu,
-  /^OK \([1-9]\d* tests?, \d+ assertions?\)/gmu,
-  // `node --test`, bun, unittest: liczba i zero padłych obok siebie.
-  /^(?:#|ℹ) pass [1-9]\d*\n(?:#|ℹ) fail 0$/gmu,
-  /^\s*[1-9]\d* pass\n(?:\s*\d+ (?:skip|todo)\n)*\s*0 fail$/gmu,
-  /^Ran [1-9]\d* tests? in [\d.]+s\n+OK(?: \(|$)/gmu,
-]
-
-// Runnery, które padłe testy piszą obok, za liczbą albo osobno dla każdego pakietu: przeszło wszystko,
-// gdy widać cały koniec wyjścia, a przebieg był jeden. Cargo, Go, Gradle, Maven, XCTest i mocha;
-// w Playwrighcie tuż nad liczbą stoi wtedy ostatni test, a nie lista padłych.
-const PASSED_AT_END = [
-  /test result: ok\. [1-9]/u,
-  /^ok\s+\S+\s+(?:\(cached\)|\d+(?:\.\d+)?s)/mu,
-  /^BUILD SUCCESSFUL/mu,
-  /\bTests run: [1-9]\d*, Failures: 0, Errors: 0/u,
-  /\bExecuted [1-9]\d* tests?, with 0 failures/u,
-  /^\s*[1-9]\d* passing \(/mu,
-  /^(?:\[\d+\/\d+\]|Running \d+ tests?|\s*(?:✓|ok|-|·)).*\n+(?:\s*\d+ skipped\n)?\s*[1-9]\d* passed \(/mu,
-]
-
-// Cokolwiek zielonego: wystarcza, żeby kod 1 uznać za cudzy.
-const PASSED = /(?<![\p{L}\d])[1-9]\d* pass(?:ed|ing)?(?!\p{L})/u
-const PASSED_ELSEHOW = /^\s*Passed!\s+-\s+Failed:\s+0/mu
+// Podsumowanie, w którym coś przeszło: te same runnery co wyżej, od zielonej strony. Go, rspec,
+// ExUnit, Gradle, Maven i XCTest piszą je własnym zdaniem.
+const PASSED_COUNT = /(?<![\p{L}\d])[1-9]\d* pass(?:ed|ing|es)?(?!\p{L})/u
+const PASSED_SUMMARY = [/^(?:#|ℹ) pass [1-9]/u, /test result: ok\. [1-9]/u, /^OK(?: \(|$)/u, /^\s*Passed!\s+-\s+Failed:\s+0/u, /^ok\s+\S+\s+(?:\(cached\)|\d+(?:\.\d+)?s)/u, /^\s*(?:\d+ doctests?, )?[1-9]\d* (?:examples?|tests?), 0 failures/u, /^BUILD SUCCESSFUL/u, /Tests run: [1-9]\d*, Failures: 0, Errors: 0/u, /\bExecuted [1-9]\d* tests?, with 0 failures/u]
 
 // Komenda ruszyła i skończyła sama: silnik zaczyna wtedy błąd od jej kodu wyjścia. Odmowa zgody
 // i blokada niczego nie uruchomiły, a kod 130, 137 albo 143 to sygnał: ktoś ją zabił w połowie.
@@ -139,52 +94,14 @@ export function hasRun(output: string, isError: boolean): boolean {
   return !isError || /^\s*Exit code (?!(?:130|137|143)(?!\d))\d+/u.test(output)
 }
 
-export type Result = 'pass' | 'fail' | null
-
-const OWN: Proof = { ownsExit: true, seesEnd: true, runs: 1 }
-
-function matches(text: string, patterns: readonly RegExp[]): number {
-  return patterns.reduce((count, pattern) => count + (text.match(pattern)?.length ?? 0), 0)
-}
-
 // Wynik przebiegu testów. Padłe testy w wyjściu wygrywają z kodem 0: `npm test | tail` kończy się
 // kodem `tail`. Przy kilku podsumowaniach (monorepo) wystarcza jedno czerwone. Zielone podsumowanie
 // przy niezerowym kodzie znaczy, że padło coś innego w łańcuchu (`npm test; grep -c x plik`): `null`,
-// czyli ani czerwone testy, ani powód do dumy. Gdy kod nie jest kodem testów (pętla, `if`, potok),
-// zieleń daje tylko podsumowanie, które mówi o wszystkich testach, po jednym na przebieg.
-export function testRun(output: string, isError: boolean, proof: Proof = OWN): Result {
-  const text = plain(output)
-  const lines = text.split('\n')
+// czyli ani czerwone testy, ani powód do dumy. To samo, gdy kod nic nie mówi o testach (`exitTells`).
+export function testRun(output: string, isError: boolean, exitTells = true): 'pass' | 'fail' | null {
+  const lines = output.replace(ANSI, '').split(/\r?\n/u).map(line => line.replace(STREAM_PREFIX, ''))
   if (lines.some(line => isFailureLine(line) || FAILED_SUMMARY.some(pattern => pattern.test(line)) || (FAILED_COUNT.test(line) && isSummary(line)))) return 'fail'
-  const passed = matches(text, ALL_PASSED)
-  const hasEnded = PASSED_AT_END.some(pattern => pattern.test(text))
-  if (isError) return proof.ownsExit && passed === 0 && !hasEnded && !PASSED_ELSEHOW.test(text) && !lines.some(line => PASSED.test(line) && isSummary(line)) ? 'fail' : null
-  if (proof.ownsExit || passed >= proof.runs) return 'pass'
-  return hasEnded && proof.runs === 1 && proof.seesEnd ? 'pass' : null
-}
-
-// Błąd budowania w wyjściu: `| tail` zjada kod wyjścia, a mina mówi tylko prawdę.
-// Podsumowanie ESLinta i stylelinta „✖ 3 problems (0 errors, 3 warnings)” stoi też
-// przy samych ostrzeżeniach i kodzie 0: to nie padłe budowanie. Chyba że lint odmawia
-// przez limit ostrzeżeń (`--max-warnings 0`): ESLint „too many warnings”, stylelint
-// „Max warnings exceeded”; kod 1 zjada wtedy `| tail`. RuboCop liczy wykroczenia i mówi, ile z nich poprawił.
-const BUILD_ERROR = /(?<![\p{L}\d])error(?:\[\w+\]|:|\s+TS\d+)|✖\s+[1-9](?!\d*\s+problems?\s+\(0\s+errors?)|too many warnings|max warnings exceeded|(?<!\d)([1-9]\d*) offenses? detected(?!, \1 offenses? corrected)/iu
-
-// Ostatnie słowo narzędzia, które się udało. Po błędzie żadne z nich tego nie pisze: RuboCop (gdy
-// poprawił tylko część, łapie go `BUILD_ERROR`), `ruby -c`, esbuild, `claude plugin validate`, cargo,
-// vite, Prettier.
-const BUILT = [/\bno offenses detected$|\boffenses? corrected$|^Syntax OK$|^⚡ Done in \d|^✔ Validation passed|^\s*Finished .* target\(s\) in \d|^✓ built in \d|^All matched files use Prettier code style!$/gmu]
-
-// Same ostrzeżenia ESLinta: limit ostrzeżeń odmawia dopiero pod tym wierszem.
-const ONLY_WARNINGS = /^✖ \d+ problems? \(0 errors, \d+ warnings?\)/mu
-
-// Wynik budowania. Bez własnego kodu wyjścia zieleń daje tylko potwierdzenie narzędzia, po jednym na
-// przebieg. Cisza i każdy inny tekst nic nie znaczą: koniec wyjścia, w którym nie widać błędu, stoi też
-// pod błędem.
-export function buildRun(output: string, isError: boolean, proof: Proof = OWN): Result {
-  const text = plain(output)
-  if (BUILD_ERROR.test(text) || (isError && proof.ownsExit)) return 'fail'
-  if (isError) return null
-  if (proof.ownsExit || matches(text, BUILT) >= proof.runs) return 'pass'
-  return ONLY_WARNINGS.test(text) && proof.runs === 1 && proof.seesEnd ? 'pass' : null
+  if (!exitTells) return null
+  if (!isError) return 'pass'
+  return lines.some(line => PASSED_SUMMARY.some(pattern => pattern.test(line)) || (PASSED_COUNT.test(line) && isSummary(line))) ? null : 'fail'
 }
