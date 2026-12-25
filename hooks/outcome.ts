@@ -1,7 +1,7 @@
 // Wynik komendy z jej wyjścia: czy przebieg testów padł. Służy minom i kanarkowi, więc nie
 // liczy testów, tylko odróżnia czerwone od zielonego.
 
-import { inBackground } from './voice'
+import { inBackground } from './shell'
 
 // Wywołanie powłoki w tle nie ma jeszcze końcowego wyniku. Silnik może je
 // przenieść w tło także po starcie: po Ctrl+B, limicie czasu albo zmianie tury.
@@ -83,9 +83,9 @@ const FAILED_SUMMARY = [
 const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]/gu
 
 // Podsumowanie, w którym coś przeszło: te same runnery co wyżej, od zielonej strony. Go, rspec,
-// ExUnit, Gradle, Maven i XCTest piszą je własnym zdaniem.
+// ExUnit, Gradle, Maven, XCTest i minitest piszą je własnym zdaniem.
 const PASSED_COUNT = /(?<![\p{L}\d])[1-9]\d* pass(?:ed|ing|es)?(?!\p{L})/u
-const PASSED_SUMMARY = [/^(?:#|ℹ) pass [1-9]/u, /test result: ok\. [1-9]/u, /^OK(?: \(|$)/u, /^\s*Passed!\s+-\s+Failed:\s+0/u, /^ok\s+\S+\s+(?:\(cached\)|\d+(?:\.\d+)?s)/u, /^\s*(?:\d+ doctests?, )?[1-9]\d* (?:examples?|tests?), 0 failures/u, /^BUILD SUCCESSFUL/u, /Tests run: [1-9]\d*, Failures: 0, Errors: 0/u, /\bExecuted [1-9]\d* tests?, with 0 failures/u]
+const PASSED_SUMMARY = [/^(?:#|ℹ) pass [1-9]/u, /test result: ok\. [1-9]/u, /^OK(?: \(|$)/u, /^\s*Passed!\s+-\s+Failed:\s+0/u, /^ok\s+\S+\s+(?:\(cached\)|\d+(?:\.\d+)?s)/u, /^\s*(?:\d+ doctests?, )?[1-9]\d* (?:examples?|tests?), 0 failures/u, /^BUILD SUCCESSFUL/u, /Tests run: [1-9]\d*, Failures: 0, Errors: 0/u, /\bExecuted [1-9]\d* tests?, with 0 failures/u, /^\s*[1-9]\d* runs?, \d+ assertions?, 0 failures, 0 errors/u]
 
 // Komenda ruszyła i skończyła sama: silnik zaczyna wtedy błąd od jej kodu wyjścia. Odmowa zgody
 // i blokada niczego nie uruchomiły, a kod 130, 137 albo 143 to sygnał: ktoś ją zabił w połowie.
@@ -97,10 +97,12 @@ export function hasRun(output: string, isError: boolean): boolean {
 // Wynik przebiegu testów. Padłe testy w wyjściu wygrywają z kodem 0: `npm test | tail` kończy się
 // kodem `tail`. Przy kilku podsumowaniach (monorepo) wystarcza jedno czerwone. Zielone podsumowanie
 // przy niezerowym kodzie znaczy, że padło coś innego w łańcuchu (`npm test; grep -c x plik`): `null`,
-// czyli ani czerwone testy, ani powód do dumy.
-export function testRun(output: string, isError: boolean): 'pass' | 'fail' | null {
+// czyli ani czerwone testy, ani powód do dumy. Gdy kod nie jest kodem testów (pętla, `if`, potok),
+// mówi tylko podsumowanie, a bez niego nikt nic nie wie: też `null`.
+export function testRun(output: string, isError: boolean, ownsExit = true): 'pass' | 'fail' | null {
   const lines = output.replace(ANSI, '').split(/\r?\n/u).map(line => line.replace(STREAM_PREFIX, ''))
   if (lines.some(line => isFailureLine(line) || FAILED_SUMMARY.some(pattern => pattern.test(line)) || (FAILED_COUNT.test(line) && isSummary(line)))) return 'fail'
-  if (!isError) return 'pass'
-  return lines.some(line => PASSED_SUMMARY.some(pattern => pattern.test(line)) || (PASSED_COUNT.test(line) && isSummary(line))) ? null : 'fail'
+  const hasPassed = lines.some(line => PASSED_SUMMARY.some(pattern => pattern.test(line)) || (PASSED_COUNT.test(line) && isSummary(line)))
+  if (isError) return ownsExit && !hasPassed ? 'fail' : null
+  return ownsExit || hasPassed ? 'pass' : null
 }

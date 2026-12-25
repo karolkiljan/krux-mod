@@ -37,8 +37,13 @@ test('a failed look around is no cave-in: grep without hits, git diff with exit 
   for (const command of ['grep -rn nope hooks', 'ls /nope', 'git diff --exit-code']) {
     expect(recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)).toEqual(NOTHING)
   }
+  // Czekanie też tylko patrzy: znaku jeszcze nie ma albo zielone na GitHubie nie przyszło.
+  for (const command of ['sleep 30; grep -q gotowe build.log', 'gh pr checks 5 --watch', 'until [ -f gotowe ]; do sleep 2; done', 'gh run view 5 --log-failed']) {
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)]).toEqual([command, NOTHING])
+  }
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm install' }, true, EXIT).event).toBe('zawał')
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git commit -m x' }, true, EXIT).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'sleep 30; ./deploy.sh' }, true, EXIT).event).toBe('zawał')
 })
 
 // Te odczyty kodem 1 odpowiadają „nie” albo „różne”: brak pliku, różnica, brak klucza.
@@ -88,6 +93,22 @@ test('failures in the output turn a zero exit red, whatever the exit code of the
   const piped = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test 2>&1 | tail -20' }, false, '(fail) auth > login\n 3 pass\n 1 fail')
   expect(piped).toMatchObject({ lore: { testFails: 1 }, event: 'test-fail' })
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, false, ' 4 pass\n 0 fail').event).toBe('test-pass')
+})
+
+test('nobody is proud of tests or a build whose result nobody has seen', async () => {
+  const seen = (command: string, text: string, isError = false) => recordTool(EMPTY_LORE, 'Bash', { command }, isError, isError ? `${EXIT}\n${text}` : text).event
+  for (const command of ['for i in 1 2 3; do npm test > /tmp/l$i 2>&1; echo "$i: $?"; done', 'if npm test > /dev/null 2>&1; then echo PASS; else echo FAIL; fi', 'npm test > log 2>&1; echo $?', 'npx tsc -p . > /dev/null; echo $?']) {
+    expect([command, seen(command, '1')]).toEqual([command, null])
+    expect([command, seen(command, '1', true)]).toEqual([command, null])
+  }
+  // Widoczne podsumowanie mówi za kod, a budowanie bez błędu w widocznym wyjściu się udało.
+  expect(seen('for i in 1 2; do bin/rails test | tail -1; done', '6 runs, 122 assertions, 0 failures, 0 errors, 0 skips')).toBe('test-pass')
+  expect(seen('npm test > log; tail log', ' 3 pass\n 1 fail')).toBe('test-fail')
+  expect(seen('npx tsc -p . | head', '')).toBe('build-pass')
+  expect(seen('npm run build > log; tail log', 'a.ts(1,1): error TS2304: x')).toBe('build-fail')
+  expect(seen('bin/rubocop app | tail -1', '5 files inspected, 2 offenses detected, 2 offenses autocorrectable')).toBe('build-fail')
+  expect(seen('bin/rubocop -a app | tail -1', '5 files inspected, 2 offenses detected, 2 offenses corrected')).toBe('build-pass')
+  expect(seen('bin/rubocop app | tail -1', '5 files inspected, no offenses detected')).toBe('build-pass')
 })
 
 test('a test run sent to the background is not a run yet', async () => {

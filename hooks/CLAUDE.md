@@ -8,7 +8,8 @@ Zmiana zachowania moda aktualizuje odpowiedni wiersz macierzy albo niezmiennik w
 
 ```text
 register.ts        wszystkie hooki moda; jedyny moduł, który zna `$`
-voice.ts           tryby i komenda `/krux`, słowa spinnera, sceny i podpisy narzędzi, rozpoznanie komend powłoki (`workOf`)
+voice.ts           tryby i komenda `/krux`, słowa spinnera, sceny i podpisy narzędzi (`describeTool`), rodzaj roboty dla kroniki (`workOf`)
+shell.ts           komendy powłoki: co łańcuch robi (`shellKind`, `onlyReads`, `inBackground`, `isCommitCommand`), skąd wiadomo, jak się skończył (`resultOf`), oraz rodzaj i cel dla pasa (`shellWork`)
 roster.ts          horda w jednej tabeli: fach, odmiana imienia, para do sporu w scenkach, typ subagenta, fartuch
 outcome.ts         czy komenda w ogóle ruszyła (`hasRun`), wynik testów z wyjścia runnera (`testRun`), robota w tle (`isBackgroundToolCall`)
 lore.ts            kronika sesji: zdarzenia z wywołań narzędzi, z których orkowie biorą miny i ruch
@@ -27,7 +28,7 @@ vector.ts          płótno bez `Client` i klatka jako `Svg` na Desktop
 backdrop.ts        nieruchomy rysunek tła Desktopu i liczby dla shadera
 kopalnia.ts        shader tła (`Shader`)
 sound.ts           dźwięk kuźni do motywu Desktopu (`ThemeSound`)
-spacer.ts          Krux na spacerze po dole rozmowy (`Client` pływający z `BesidePrompt`): półki z `beneath`, kroki, skoki
+spacer.ts          Krux w spoczynku na spacerze po dole rozmowy (`Client` pływający z `BesidePrompt`): półki z `beneath`, kroki, skoki
 underlay.ts        kopalnia pod terminalem (`Client` w miejscu `Underlay`)
 mine.ts            płótno panelu Kopalnia (`Client`)
 orca.ts            most do Orca: kształt i ścieżka pliku sceny (`OrcaScene`), klucz bez czasu zapisu, odczyt odporny na obcą wersję; czyta go też plugin Orca (`orca/`)
@@ -61,9 +62,9 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 
 | Zdarzenie | Warunek | Skutek |
 |---|---|---|
-| `turn.start` | wątek główny | `working`, zerowe uderzenia tury, tura gotowa na tabliczkę; miny gasną, gdy w poprzedniej turze nic się nie stało |
-| `turn.step` | zmiana rodzaju kawałka | podpis myślenia, pisania albo zapowiedzianego narzędzia; w dumaniu i pisaniu ork stoi przy stanowisku ostatniego narzędzia (`station`), Krux po `PHASE_SETTLE_MS` tej samej fazy bierze jej własny sprzęt; błąd gubi scenę, nie strumień |
-| `tool.call` | przed `next` | scena i podpis narzędzia; `Agent` w toku znaczy, że Krux czeka na hordę; wznowiony kumpel (`known`) wraca na scenę; po końcu jednego z równoległych wywołań na scenę wraca to, które jeszcze trwa |
+| `turn.start` | wątek główny | `working`, zerowe uderzenia tury, tura gotowa na tabliczkę, inna droga następnego spaceru; miny gasną, gdy w poprzedniej turze nic się nie stało |
+| `turn.step` | zmiana rodzaju kawałka | podpis myślenia, pisania albo zapowiedzianego narzędzia; w dumaniu i pisaniu ork stoi przy stanowisku ostatniego narzędzia (`station`, bez rogu, pytania i czekania), Krux po `PHASE_SETTLE_MS` tej samej fazy bierze jej własny sprzęt; błąd gubi scenę, nie strumień |
+| `tool.call` | przed `next` | scena i podpis narzędzia, w powłoce oba z tej samej części łańcucha (`shellWork`); `Agent` w toku znaczy, że Krux czeka na hordę; wznowiony kumpel (`known`) wraca na scenę; po końcu jednego z równoległych wywołań na scenę wraca to, które jeszcze trwa |
 | `tool.call` | po `next`, bez `deny` | `afterTool`: kronika (tylko Krux), `red` po testach, miny i znak dla płótna na `EVENT_HOLD_MS`, bez dymka |
 | `agent.spawn` | wołane z głównej pętli | kumpel na scenie: z typu (`mateOfType`), potem z imienia w opisie (`mateIn`), inaczej ork bez imienia |
 | `turn.complete` | kumpel | zwój dla Kruxa i zejście ze sceny |
@@ -81,8 +82,8 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `AssistantMessage` | terminal, persona `on` | kreska z lewej (zielona po zielonych i commicie, czerwona po smrodzie), na pierwszym bloku tury tabliczka `⚒ Krux` |
 | `UserMessage` | terminal, persona `on`, `fromPerson` | tabliczka `Morra` |
 | `AssistantMessage`, `UserMessage` | jak wyżej i tryb `czat` (domyślnie off) | Krux z lewej przy kresce, Morra z prawej na tle, bez tabliczek; głowa Kruxa tylko przy pierwszym bloku i od `CHAT_HEAD_COLUMNS` kolumn, dalsze bloki stoją równo z pierwszym; zwęża margines, nie `width` |
-| `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`); bez płótna jedna linia tekstu |
-| `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, bez `prefersReducedMotion`, Desktop albo terminal na pełnym ekranie; w spoczynku także `kowal` `on` | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy); pas zostaje wtedy samym podpisem, bo dwóch Kruxów naraz nie ma |
+| `AbovePrompt` | terminal albo Desktop, persona i `animacje` `on`, pas niezwinięty, bez ankiety; w spoczynku także `kowal` `on` | pas z `bandPlan`: w terminalu `Client`, na Desktopie `Svg` z podpisem nad rysunkiem; obok wysokiego płótna długi cel ma dwa wiersze (`targetRows`); wąski terminal też daje podpis nad płótno, gdy jest na to wiersz i dzięki temu mieści się palenisko (`above`), a w takim wierszu ścieśnia się sam cel; gdy Krux jest na spacerze, kuźnia stoi bez niego w tym samym rozmiarze i z własnym podpisem (`away`); bez płótna sama linia tekstu |
+| `BesidePrompt` | tryb `spacer` (domyślnie off), persona i `animacje` `on`, spoczynek bez kumpla na scenie i bez świeżego znaku (zwój, reakcja), bez `prefersReducedMotion`, Desktop albo terminal na pełnym ekranie; `kowal off` spaceru nie zabiera | płótno `spacer.ts` nad dołem rozmowy w rozmiarze od silnika (terminal 40 × 8 komórek, Desktop cała szerokość i do 14 wierszy). Dwóch Kruxów naraz nie ma: z kuźni wychodzi drzwiami kwater, a na rozmowie staje dopiero po `WAY_FRAMES`. Przy robocie płótna nie ma: Krux stoi w kuźni, a nad rozmową nic nie wisi |
 | `ui.message` | płótno `spacer` mówi o `isMotionReduced` | ruch ogranicza sam system: Krux stoi w kuźni jak przy `prefersReducedMotion`, a puste płótno spaceru zostaje, żeby powiedzieć, gdy ruch wróci |
 | `Backdrop` | Desktop, tryb `tlo`, własna scena | `Svg` pod shaderem, iskry po kliknięciu; w bezruchu i przy `animacje off` sam `Svg` |
 | `Underlay` | terminal na pełnym ekranie, tryb `tlo` | `Client` pod oknem, bez dołu ekranu (`FOOT_WITH_BAND`, `FOOT_BARE`); w bezruchu i przy `animacje off` stoi |
@@ -97,7 +98,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Mod nie wpływa na robotę modelu poza personą: nic nie dokłada do promptu Morry, nie zatrzymuje tury, nie skraca odpowiedzi, nie woła modelu i nie uruchamia komend.
 - Persona mówi wprost, że głos to barwa, nie treść, i mieści się w 4500 znaków (test). Zasada, której brak nie psuje odpowiedzi, do niej nie wchodzi.
 - Zgody na narzędzia obsługuje wyłącznie silnik: mod nie rejestruje `tool.check`.
-- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kronika nie liczy roboty w tle, odczytów z kodem 1 ani komend, które nie ruszyły albo ktoś je zabił (odmowa, sygnał), a wynik testów bierze z podsumowania runnera, nie z samego kodu wyjścia: zielone podsumowanie przy kodzie 1 nie jest ani czerwone, ani zielone (`tests/outcome.test.ts`). Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
+- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kronika nie liczy roboty w tle, odczytów i czekania z kodem 1 ani komend, które nie ruszyły albo ktoś je zabił (odmowa, sygnał), a wynik testów bierze z podsumowania runnera, nie z samego kodu wyjścia: zielone podsumowanie przy kodzie 1 nie jest ani czerwone, ani zielone (`tests/outcome.test.ts`). Kod wyjścia liczy się tylko wtedy, gdy należy do testów albo budowania (`resultOf`). Po potoku, `;`, w pętli i w `if` mówi samo wyjście, a gdy go nie widać albo testy nie mają w nim podsumowania, nikt nic nie wie i nic się nie dzieje. Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
 
 ### Silnik
 
@@ -117,10 +118,12 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 ### Rysunek
 
 - `still` (`prefersReducedMotion` albo `isMotionReduced` powierzchni) zatrzymuje wszystko: marsz, reakcje, mowę, tło i Kopalnię.
-- Na spacerze Krux staje tylko tam, gdzie `surface.beneath` nie zgłasza tekstu, z własnej woli skacze pustym powietrzem, a gdy miejsca nie ma, chowa się. Zna kształty, nie treść. Po pół minuty ciszy drzemie i prawie nie prosi o rysunek (`tests/spacer.test.ts`).
+- Ta sama robota ma tę samą scenę, czy idzie narzędziem, czy powłoką: `cat` to Read, `grep` to Grep, `ls` to Glob, `sed -i` i skrypt zapisujący plik to Edit, a `ssh`, `gh` i wieść do innego agenta to kruk jak WebFetch. Podpis nazywa to, nad czym idzie robota (plik, wzorzec, tytuł commita), bez `cd` i długiej ścieżki. Nazwa skryptu (`bin/ci`, `npm run e2e`) podpowiada tylko scenę, kronika jej nie wierzy (`tests/shell.test.ts`).
+- Czekanie (`sleep`, pętla ze `sleep`, `gh run watch`) to scena `wait`: ork siada na tych samych meblach co przy czekaniu na hordę i się nie poci, a podpis mówi, na co czeka. Krótki sen (`NAP_SECONDS`), także między krokami pętli po liście, to nie czekanie.
+- Spacer jest tylko w spoczynku, a gdy w tle kuje jeszcze kumpel, Krux czeka na niego w kuźni i wychodzi dopiero ze zwojem. Wychodzi najdłużej `WAY_FRAMES` klatek (`tests/forge.test.ts`). Na spacerze staje tylko tam, gdzie `surface.beneath` nie zgłasza tekstu, z własnej woli skacze pustym powietrzem, a gdy miejsca nie ma, chowa się. Zna kształty, nie treść. Po pół minuty ciszy drzemie i prawie nie prosi o rysunek, a kliknięcie go budzi (`tests/spacer.test.ts`). W oknie bez fokusu kończy ruch i stoi.
 - Kopalnia pod terminalem jest ciemna i rzadka: budowla tylko w prawej połowie i od 100 kolumn, ruch co 300 ms wyłącznie przy robocie, w spoczynku zero zapisów (`tests/underlay.test.ts`).
 - W spoczynku płótno śpi i budzi się rzadko (`wakes`), na gościa albo obchód; zegar Desktopu staje, gdy nikt nie rysuje płótna.
-- Pas ma stałą wysokość: 6 wierszy z pokojem i dymkiem (wąskie okno: jeszcze wiersz podpisu nad nimi), 3 na niskim pasie, jedna linia, gdy za ciasno. Sprawdzaj go przy 80 kolumnach. Gdy brak miejsca, najpierw znikają kumple, a palenisko ma pierwszeństwo przed ostatnim z nich.
+- Pas ma stałą wysokość: 6 wierszy z pokojem i dymkiem (wąskie okno: jeszcze wiersz podpisu nad nimi), 3 na niskim pasie, jedna linia, gdy za ciasno, tak samo przy robocie, w spoczynku i gdy Krux jest na spacerze. Sprawdzaj go przy 80 kolumnach. Gdy brak miejsca, najpierw znikają kumple, a palenisko ma pierwszeństwo przed ostatnim z nich.
 - Pokój jest spokojny: meble, sprzęt, kanarek, drzwi, okienko, bez tła i bez liczników. Życie idzie z zachowania orków, nie z ozdób na ścianie.
 - Nic nie pojawia się skokiem: sprzęt wisi na ścianie, ork po niego idzie i go odnosi; kumpel wychodzi z kwater drzwiami (Niuch i ork bez imienia z nory w sztolni) i tak samo wraca.
 - Scenka, odwiedziny i obchód ustępują robocie. Dwóch identycznych orków naraz nie ma.
@@ -132,6 +135,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 ### Orca
 
 - Mod podaje pluginowi Orca (`orca-plugin.json`, `orca/`) dane wejściowe pasa, nie klatki: panel sam liczy `bandPlan` pod swoją szerokość i tyka zegarem płótna, więc mod nie trzyma zegara dla Orca. Nowy atom, z którego bierze scena pasa, dochodzi do matchera `state.set`.
+- Panel ma własną kopię kodu, często starszą niż mod, i na nieznanej scenie pada. Nową scenę zapis tłumaczy więc na słowa, które zna każdy panel (`wait` to dumanie na ławie, `tests/orca.test.ts`), a `ORCA_SCENE_VERSION` rośnie dopiero przy zmianie, której tak powiedzieć się nie da: do aktualizacji pluginu panel stoi wtedy pusty.
 - Plik powstaje tylko w sesji z Orca. Mod plików nie kasuje, sprząta je worker: skończone po dobie, ciche ponad 12 h pomija.
 - Panel bierze kod z `hooks/` wprost, więc moduły płótna zostają czyste (bez `$`, importy względne): inaczej Orca nie załaduje panelu.
 

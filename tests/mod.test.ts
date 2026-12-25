@@ -5,6 +5,9 @@ import type { AgentStatus, CommandSpec, PluginState, TurnStepChunk, TurnStepResu
 import type { KruxCrew, KruxLore } from '../types'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
 import type { StageScene } from '../hooks/sprites'
+import type { ForgeProps } from '../hooks/forge'
+import { EVENT_HOLD_MS } from '../hooks/mood'
+import { WAY_FRAMES } from '../hooks/spacer'
 import { COMPACT_NOTE, MODES } from '../hooks/voice'
 
 type On = Parameters<TestBody>[1]
@@ -339,6 +342,23 @@ test('a dim rule across the band separates it from the reply above', async ($, o
   const rule = await ui.find({ type: 'Text', text: '─'.repeat(BAND.props.bodyColumns) })
   expect(rule).toBeDefined()
   expect(rule!.props.dimColor).toBe(true)
+})
+
+test('in a one-row caption only the target gives way: the verb and the hidden mates stay whole', async ($, on) => {
+  engine(on, new Map(), { agents: [1, 2, 3, 4].map(id => ({ id: `a${id}`, status: 'running' })) })
+  await start($)
+  await $.turn.start({ text: 'szukaj', turnId: 't1' })
+  for (const name of ['Niuch', 'Młot', 'Piryt', 'Ochra']) await $.agent.spawn(spawnOf({ prompt: 'Do roboty.', description: `${name}: robota`, run_in_background: true }))
+  const command = 'git log --oneline --graph --all --since=2026-10-01'
+  await $.tool.call({ tool: 'Bash', command })
+  for (const [surface, bodyColumns] of [['terminal', 76], ['desktop', 84]] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns } })
+    const texts = (await ui.findAll({ type: 'Text' })).map(text => text.text)
+    const whole = (await ui.findAll({ type: 'Box' })).filter(box => box.props.flexShrink === 0).map(box => box.text)
+    await ui.unmount()
+    expect(texts).toContain(command)
+    expect([surface, whole]).toEqual([surface, [expect.stringMatching(/^Krux /u), expect.stringMatching(/^\+\d z hordy$/u)]])
+  }
 })
 
 test('the smith moves: frames change on the frame clock', async ($, on) => {
@@ -997,6 +1017,12 @@ test('a long phase sends Krux for its own kit, a short one leaves him at the las
   await clock.advance(4000)
   expect(doing()?.scene).toBe('think')
   expect(doing()?.station).toBeUndefined()
+  // Po czekaniu nie duma na leżąco: ławy nikt nie trzyma.
+  await $.tool.call({ tool: 'Bash', command: 'sleep 60' })
+  expect(doing()?.scene).toBe('wait')
+  for await (const _chunk of $.turn.step({ turnId: 't1', index: 1, model: 'claude-opus-5-6', messageCount: 1 })) void _chunk
+  expect(doing()?.scene).toBe('think')
+  expect(doing()?.station).toBeUndefined()
 })
 
 test('a face outlives the turn of its event by one turn, not by the whole talk after it', async ($, on) => {
@@ -1151,35 +1177,67 @@ const STROLL = {
   component: 'BesidePrompt',
   requestId: 'site:beside-prompt',
   viewport: { columns: 100, rows: 34, isFullscreen: true },
-  props: { maxColumns: 30, floatRows: 8, floatColumns: 40, isWorking: true, view: {} },
+  props: { maxColumns: 30, floatRows: 8, floatColumns: 40, isWorking: false, view: {} },
 } as const
+const RESTING = { ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, props: { ...BAND.props, isWorking: false } } as const
 
-test('on a stroll Krux leaves the forge: one orc floats over the talk, the band keeps the caption', async ($, on) => {
+test('on a stroll Krux leaves the forge: one orc floats over the talk, the band keeps its height without him', async ($, on) => {
   engine(on, new Map())
   await start($)
-  const floats = async (surface: 'terminal' | 'desktop', site: Partial<Omit<typeof STROLL, 'viewport'>> & { viewport?: { columns: number; rows: number; isFullscreen?: boolean } } = {}) => {
+  const floats = async (surface: 'terminal' | 'desktop', site: Partial<Omit<typeof STROLL, 'viewport' | 'props'>> & { viewport?: { columns: number; rows: number; isFullscreen?: boolean }; props?: unknown } = {}) => {
     const ui = await $.ui.mount({ ...STROLL, ...site, surface } as never)
     const found = await ui.find({ key: 'spacer' })
     await ui.unmount()
     return found?.props
   }
-  const hasForge = async (isFullscreen: boolean) => {
-    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen }, surface: 'terminal' })
-    const found = await ui.find({ key: 'forge' })
+  const band = async (isFullscreen: boolean, isWorking = false) => {
+    const ui = await $.ui.mount({ ...RESTING, viewport: { ...BAND.viewport, isFullscreen }, props: { ...BAND.props, isWorking }, surface: 'terminal' })
+    const forge = (await ui.find({ key: 'forge' }))!.props
+    const caption = (await ui.findAll({ type: 'Text' })).map(text => String(text.children)).find(text => text.startsWith('Krux '))
     await ui.unmount()
-    return found !== undefined
+    return { size: [forge.width, forge.height], orcs: (forge.props as ForgeProps).orcs.map(orc => orc.key), caption }
   }
   // Domyślnie Krux siedzi w kuźni.
-  expect([await floats('terminal'), await hasForge(true)]).toEqual([undefined, true])
+  const home = await band(true)
+  expect([await floats('terminal'), home.orcs]).toEqual([undefined, ['krux']])
   await command($, 'spacer on')
-  expect(await floats('terminal')).toMatchObject({ width: 40, height: 8, props: { fine: false, working: true, cue: null } })
+  expect(await floats('terminal')).toMatchObject({ width: 40, height: 8, props: { fine: false } })
   expect(await floats('desktop')).toMatchObject({ props: { fine: true } })
-  expect(await hasForge(true)).toBe(false)
+  // Kuźnia stoi bez niego w tym samym rozmiarze, więc pole wpisywania nie skacze.
+  expect(await band(true)).toEqual({ size: home.size, orcs: [], caption: expect.stringMatching(/spacer|nogi|powietrze/u) })
   // Główny ekran terminala nie ma pływającego płótna: tam Krux zostaje przy kowadle.
   expect(await floats('terminal', { viewport: { columns: 100, rows: 34, isFullscreen: false } })).toBeUndefined()
-  expect(await hasForge(false)).toBe(true)
+  expect(await band(false)).toEqual(home)
+  // Przy robocie wraca do kuźni, bo tylko tam widać, co robi, a nad rozmową nic nie wisi.
+  expect(await floats('terminal', { props: { ...STROLL.props, isWorking: true } })).toBeUndefined()
+  expect(await band(true, true)).toMatchObject({ size: home.size, orcs: ['krux'] })
+  // Kowal schowany w spoczynku nie zabiera spaceru.
+  await command($, 'kowal off')
+  expect(await floats('terminal')).toBeDefined()
   await command($, 'animacje off')
   expect(await floats('terminal')).toBeUndefined()
+})
+
+test('while a background mate still works, Krux waits for him in the forge, takes the scroll and only then goes for a stroll', async ($, on) => {
+  const clock = engine(on, new Map(), { agents: [{ id: 'a1', status: 'running' }] })
+  await start($)
+  await command($, 'spacer on')
+  const seen = async () => {
+    const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+    const floats = (await talk.find({ key: 'spacer' })) !== undefined
+    await talk.unmount()
+    const band = await $.ui.mount({ ...RESTING, surface: 'terminal' })
+    const props = (await band.find({ key: 'forge' }))?.props.props as { orcs: { key: string; scene: string }[] } | undefined
+    await band.unmount()
+    return { floats, orcs: props?.orcs.map(orc => orc.scene) ?? [] }
+  }
+  expect(await seen()).toEqual({ floats: true, orcs: [] })
+  await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad', run_in_background: true }))
+  expect(await seen()).toMatchObject({ floats: false, orcs: ['lounge', expect.any(String)] })
+  await $.turn.complete({ answer: 'jest', durationMs: 10, isAborted: false, turnId: 'sub', reason: 'answer', agentId: 'a1' })
+  expect(await seen()).toEqual({ floats: false, orcs: ['watch'] })
+  await clock.advance(EVENT_HOLD_MS)
+  expect(await seen()).toEqual({ floats: true, orcs: [] })
 })
 
 test('the strolling orc climbs out, hops when clicked and hides after the third poke', async ($, on) => {
@@ -1189,7 +1247,7 @@ test('the strolling orc climbs out, hops when clicked and hides after the third 
   const ui = await $.ui.mount({ ...STROLL, surface: 'terminal' })
   await ui.resize({ columns: 40, rows: 8 })
   const seen = async () => (await ui.findAll({ type: 'Text', in: 'spacer' })).length > 0
-  await ui.advance(FRAME_MS * 12)
+  await ui.advance(FRAME_MS * (WAY_FRAMES + 14))
   expect(await seen()).toBe(true)
   const poke = async () => {
     const orc = (await ui.findAll({ type: 'Box', in: 'spacer' })).find(box => box.props.position === 'absolute')!
@@ -1200,13 +1258,52 @@ test('the strolling orc climbs out, hops when clicked and hides after the third 
   expect(await seen()).toBe(false)
 })
 
+test('in a window nobody looks at Krux still comes out of the forge, then stands until somebody looks', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  const ui = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  await ui.resize({ columns: 40, rows: 8 })
+  await ui.setWindowFocused(false)
+  const orc = async () => (await ui.findAll({ type: 'Box', in: 'spacer' })).find(box => box.props.position === 'absolute')?.props
+  await ui.advance(FRAME_MS * (WAY_FRAMES + 14))
+  const place = await orc()
+  expect(place).toBeDefined()
+  await ui.advance(FRAME_MS * 150)
+  expect(await orc()).toEqual(place)
+  await ui.setWindowFocused(true)
+  const places = new Set<unknown>()
+  for (let i = 0; i < 30; i += 1) {
+    await ui.advance(FRAME_MS * 5)
+    places.add((await orc())?.left)
+  }
+  expect(places.size).toBeGreaterThan(1)
+})
+
+test('after each turn the stroll starts somewhere else', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  const starts = new Set<number>()
+  for (let turn = 1; turn <= 6; turn += 1) {
+    await $.turn.start({ text: 'pisz', turnId: `t${turn}` })
+    const ui = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+    await ui.resize({ columns: 40, rows: 8 })
+    await ui.advance(FRAME_MS * (WAY_FRAMES + 4))
+    const orc = (await ui.findAll({ type: 'Box', in: 'spacer' })).find(box => box.props.position === 'absolute')!
+    starts.add(Number(orc.props.left))
+    await ui.unmount()
+  }
+  expect(starts.size).toBeGreaterThan(2)
+})
+
 test('on Desktop the strolling orc is drawn in fractions of a cell, as plain coloured boxes', async ($, on) => {
   engine(on, new Map())
   await start($)
   await command($, 'spacer on')
   const ui = await $.ui.mount({ ...STROLL, props: { ...STROLL.props, floatRows: 14, floatColumns: 90 }, surface: 'desktop' })
   await ui.resize({ columns: 90, rows: 14 })
-  await ui.advance(FRAME_MS * 12)
+  await ui.advance(FRAME_MS * (WAY_FRAMES + 14))
   const pixels = (await ui.findAll({ type: 'Box', in: 'spacer' })).filter(box => box.props.backgroundColor !== undefined)
   expect(pixels.length).toBeGreaterThan(5)
   expect(pixels.some(box => box.props.height === 0.5)).toBe(true)
@@ -1220,8 +1317,8 @@ test('with reduced motion there is no stroll: Krux stays in the forge', async ($
   const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
   expect(await talk.find({ key: 'spacer' })).toBeUndefined()
   await talk.unmount()
-  const band = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface: 'terminal' })
-  expect(await band.find({ key: 'forge' })).toBeDefined()
+  const band = await $.ui.mount({ ...RESTING, surface: 'terminal' })
+  expect(((await band.find({ key: 'forge' }))!.props.props as ForgeProps).orcs.map(orc => orc.key)).toEqual(['krux'])
 })
 
 test('when only the system asks for less motion, Krux goes back to the forge and strolls again once it stops', async ($, on) => {
@@ -1230,22 +1327,23 @@ test('when only the system asks for less motion, Krux goes back to the forge and
   await command($, 'spacer on')
   const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
   await talk.resize({ columns: 40, rows: 8 })
-  const hasForge = async (surface: 'terminal' | 'desktop') => {
-    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface })
-    const found = await ui.find(surface === 'terminal' ? { key: 'forge' } : { type: 'Svg' })
+  // Podpis pasa mówi, czy Krux jest w kuźni, czy na spacerze.
+  const isHome = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ ...RESTING, surface })
+    const caption = (await ui.findAll({ type: 'Text' })).map(text => String(text.children)).find(text => text.startsWith('Krux '))!
     await ui.unmount()
-    return found !== undefined
+    return !/spacer|nogi|powietrze/u.test(caption)
   }
-  expect(await hasForge('terminal')).toBe(false)
+  expect(await isHome('terminal')).toBe(false)
   await talk.setMotionReduced(true)
   await talk.advance(FRAME_MS * 12)
-  expect(await hasForge('terminal')).toBe(true)
+  expect(await isHome('terminal')).toBe(true)
   // Druga powierzchnia tej samej sesji ma własny system.
-  expect(await hasForge('desktop')).toBe(false)
+  expect(await isHome('desktop')).toBe(false)
   expect(await talk.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
   // Bez spaceru nikt nie odwoła meldunku, więc pas go nie słucha: o ruch pyta sama kuźnia.
   const bandIsStill = async () => {
-    const ui = await $.ui.mount({ ...BAND, viewport: { ...BAND.viewport, isFullscreen: true }, surface: 'terminal' })
+    const ui = await $.ui.mount({ ...RESTING, surface: 'terminal' })
     const props = (await ui.find({ key: 'forge' }))?.props.props as { still: boolean }
     await ui.unmount()
     return props.still
@@ -1255,8 +1353,8 @@ test('when only the system asks for less motion, Krux goes back to the forge and
   expect(await bandIsStill()).toBe(false)
   await command($, 'spacer on')
   await talk.setMotionReduced(false)
-  await talk.advance(FRAME_MS * 12)
-  expect(await hasForge('terminal')).toBe(false)
+  await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+  expect(await isHome('terminal')).toBe(false)
   expect((await talk.findAll({ type: 'Text', in: 'spacer' })).length).toBeGreaterThan(0)
 })
 
