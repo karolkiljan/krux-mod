@@ -341,6 +341,23 @@ test('a dim rule across the band separates it from the reply above', async ($, o
   expect(rule!.props.dimColor).toBe(true)
 })
 
+test('in a one-row caption only the target gives way: the verb and the hidden mates stay whole', async ($, on) => {
+  engine(on, new Map(), { agents: [1, 2, 3, 4].map(id => ({ id: `a${id}`, status: 'running' })) })
+  await start($)
+  await $.turn.start({ text: 'szukaj', turnId: 't1' })
+  for (const name of ['Niuch', 'Młot', 'Piryt', 'Ochra']) await $.agent.spawn(spawnOf({ prompt: 'Do roboty.', description: `${name}: robota`, run_in_background: true }))
+  const command = 'git log --oneline --graph --all --since=2026-10-01'
+  await $.tool.call({ tool: 'Bash', command })
+  for (const [surface, bodyColumns] of [['terminal', 76], ['desktop', 84]] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns } })
+    const texts = (await ui.findAll({ type: 'Text' })).map(text => text.text)
+    const whole = (await ui.findAll({ type: 'Box' })).filter(box => box.props.flexShrink === 0).map(box => box.text)
+    await ui.unmount()
+    expect(texts).toContain(command)
+    expect([surface, whole]).toEqual([surface, [expect.stringMatching(/^Krux /u), expect.stringMatching(/^\+\d z hordy$/u)]])
+  }
+})
+
 test('the smith moves: frames change on the frame clock', async ($, on) => {
   engine(on, new Map())
   await start($)
@@ -995,6 +1012,12 @@ test('a long phase sends Krux for its own kit, a short one leaves him at the las
   await clock.advance(5000)
   expect(doing()).toMatchObject({ scene: 'think', station: 'hammer' })
   await clock.advance(4000)
+  expect(doing()?.scene).toBe('think')
+  expect(doing()?.station).toBeUndefined()
+  // Po czekaniu nie duma na leżąco: ławy nikt nie trzyma.
+  await $.tool.call({ tool: 'Bash', command: 'sleep 60' })
+  expect(doing()?.scene).toBe('wait')
+  for await (const _chunk of $.turn.step({ turnId: 't1', index: 1, model: 'claude-opus-5-6', messageCount: 1 })) void _chunk
   expect(doing()?.scene).toBe('think')
   expect(doing()?.station).toBeUndefined()
 })

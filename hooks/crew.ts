@@ -3,7 +3,7 @@
 // register.ts, jednym `update`. Kumpel mówi tylko wtedy, gdy stoi na scenie, i tylko
 // o swoim kroku; na wynik reaguje ruchem, nie dymkiem.
 
-import type { KruxActivity, KruxCrew, KruxCue, KruxEvent, KruxHordeMember } from '../types'
+import type { KruxActivity, KruxCrew, KruxCue, KruxEvent, KruxHordeMember, KruxScene } from '../types'
 import { EVENT_HOLD_MS, mateStep } from './mood'
 
 export const EMPTY_CREW: KruxCrew = { members: [], bubble: null, cues: [] }
@@ -27,6 +27,14 @@ export type CrewEvent =
   // Minął czas znaków.
   | { kind: 'expire' }
 
+// Między narzędziami ork duma i pisze przy stanowisku ostatniego z nich, bez wyprawy po sprzęt.
+// Rogu, pytania i czekania nie przeciąga: z ławy wstaje.
+const PASSING: ReadonlySet<KruxScene> = new Set(['think', 'write', 'horn', 'ask', 'wait'])
+
+export function staysAt(station: KruxScene, phase: KruxScene): boolean {
+  return (phase === 'think' || phase === 'write') && !PASSING.has(station)
+}
+
 // Stan sprzed tej wersji nie ma znaków: brak to pusta lista.
 function cuesOf(crew: KruxCrew): KruxCue[] {
   return crew.cues ?? []
@@ -46,9 +54,7 @@ export function crewAfter(crew: KruxCrew, event: CrewEvent, now: number): KruxCr
       if (member === undefined) return crew
       // Róg zostaje dla Kruxa: kumpel, który sam woła hordę, dalej kuje.
       const scene = event.doing.scene === 'horn' ? 'hammer' : event.doing.scene
-      // Między narzędziami kumpel duma i pisze przy swoim stanowisku, bez wyprawy po sprzęt.
-      const stays = (scene === 'think' || scene === 'write') && member.startedAt !== undefined && member.scene !== 'think' && member.scene !== 'write'
-      const next = stays ? member : { ...member, scene, target: event.doing.target, ...(event.doing.startedAt === undefined ? {} : { startedAt: event.doing.startedAt }) }
+      const next = member.startedAt !== undefined && staysAt(member.scene, scene) ? member : { ...member, scene, target: event.doing.target, ...(event.doing.startedAt === undefined ? {} : { startedAt: event.doing.startedAt }) }
       const moved = members.map(other => (other === member ? next : other))
       return { ...crew, members: moved, bubble: { kind: 'step', key: member.agentId, speaker: member.mate ?? 'ork', text: mateStep(event.doing) } }
     }

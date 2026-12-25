@@ -26,13 +26,26 @@ test('one red summary among many turns the run red, a nonzero exit alone does to
 
 // Kod 1 z innej komendy łańcucha (`npm test; grep -c x plik`): testy przeszły, ale łańcuch padł.
 test('a green summary behind a nonzero exit is neither red tests nor a reason for pride', () => {
-  for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds']) {
+  for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '3 runs, 32 assertions, 0 failures, 0 errors, 0 skips', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds']) {
     expect([output, testRun(`Exit code 1\n${output}`, true)]).toEqual([output, null])
   }
   expect(testRun('Exit code 1\n(fail) a > b\n 3 pass\n 1 fail', true)).toBe('fail')
   // Runner, który nie wstał, nie mówi nic zielonego.
   expect(testRun('Exit code 1\nnpm error Missing script: "test"', true)).toBe('fail')
   expect(testRun('Exit code 1\n0 pass\n0 fail', true)).toBe('fail')
+})
+
+// `npm test > log; echo $?`, pętla i `if` kończą się kodem 0 także po padłych testach.
+test('without the exit code of the tests only a summary in the output counts', () => {
+  for (const isError of [false, true]) {
+    expect(testRun('', isError, false)).toBe(null)
+    expect(testRun('koniec\n1', isError, false)).toBe(null)
+    expect(testRun('run 1: 1\n(fail) a > b', isError, false)).toBe('fail')
+  }
+  expect(testRun('Finished in 1.2s\n85 runs, 556 assertions, 0 failures, 0 errors, 0 skips', false, false)).toBe('pass')
+  expect(testRun('      Tests  9 passed (9)', false, false)).toBe('pass')
+  // Podsumowanie z przedrostkiem spoza listy nie jest ani zielone, ani czerwone.
+  expect(testRun('seed 3: 10 runs, 86 assertions, 1 failures, 0 errors, 0 skips', false, false)).toBe(null)
 })
 
 test('a command that was refused or stopped never ran', () => {

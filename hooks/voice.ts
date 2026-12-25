@@ -1,7 +1,9 @@
-// Teksty i słowa Kruxa: tryby i komenda `/krux`, spinner, podpisy narzędzi, rozpoznanie komend
-// powłoki. Czyste funkcje; persona dla modelu stoi w `voice/persona.md`.
+// Teksty i słowa Kruxa: tryby i komenda `/krux`, spinner, sceny i podpisy narzędzi. Czyste funkcje;
+// komendy powłoki rozpoznaje `shell.ts`, a persona dla modelu stoi w `voice/persona.md`.
 
 import type { KruxActivity, KruxMode, KruxModes, KruxScene } from '../types'
+import { shellKind, shellWork } from './shell'
+import type { ShellKind } from './shell'
 
 export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, spacer: false, tlo: false, dzwiek: true, czat: false }
 
@@ -154,6 +156,7 @@ const SCENE_WORDS: Record<KruxScene, readonly string[]> = {
   ask: ['Drapać się w łeb', 'Czekać na Morrę', 'Dumać'],
   think: ['Ważyć rudę', 'Liczyć na palcach', 'Gapić się w ogień', 'Dumać'],
   write: ['Ryć w tabliczce', 'Wycinać zbędne słowa', 'Skrobać runy', 'Ciosać zdanie'],
+  wait: ['Czekać na znak', 'Łapać oddech', 'Liczyć krople ze stropu'],
 }
 
 export function hashOf(seed: string): number {
@@ -206,204 +209,70 @@ function basename(path: unknown): string {
   return parts[parts.length - 1] ?? path
 }
 
+// Adres bez `https://`: w krótkim podpisie liczy się miejsce, nie protokół.
+function address(url: unknown): string {
+  return typeof url === 'string' ? url.replace(/^https?:\/\/(?:www\.)?/u, '') : ''
+}
+
 function clip(text: unknown, size: number): string {
   if (typeof text !== 'string') return ''
   const line = text.replace(/\s+/gu, ' ').trim()
   return line.length > size ? `${line.slice(0, size - 1)}…` : line
 }
 
-export type ShellKind = 'test' | 'seal' | 'install' | 'build' | 'trail' | 'tear' | 'look' | 'dig'
-
-// Kolejność to priorytet: `cd repo && npm test` to próba stali, nie zaglądanie.
-// Testy także za filtrem monorepo (`pnpm --filter web test`, `npm -w pkg test`) i w innych
-// ekosystemach; `./gradlew build -x test` to budowanie, bo zadanie testów stoi za `-x`.
-// Sesja tox/nox od lintu, typów albo dokumentacji (`tox -e lint`) to nie próba testów.
-const SHELL_KINDS: readonly [ShellKind, RegExp][] = [
-  ['test', /^(?:(?:npm|pnpm|yarn|bun)(?: -\S+(?: [^\s-]\S*)?)*? (?:run )?test|(?:npm|pnpm) t(?!\S)|yarn workspace \S+ (?:run )?test|(?:(?:pnpm(?: exec)?|yarn|bun(?: run)?) )?(?:vitest|jest|pytest|py\.test|rspec|mocha|playwright test|cypress run|phpunit|pest)\b|claude plugin test|(?:cargo|go|deno|mix|dotnet|swift|flutter|dart|bazel|hatch) test|cargo nextest|(?:tox|nox)(?!\s+(?:-[es]|--session)[ =]?(?:lint\w*|flake8|mypy|pyright|type\S*|docs?|format\w*|fmt|style|pre-commit|ruff|black|isort|pylint|pep8)\b)(?!\S)|ctest\b|php artisan test|composer (?:run(?:-script)? )?test|(?:\.\/)?(?:gradlew|gradle|mvnw|mvn)(?: (?:-\S+|clean))* (?:test|check|verify)\b|make(?: -\S+(?: [^\s-]\S*)?)*? (?:tests?|check)\b|(?:node|tsx) (?:\S+ )*--test\b|(?:bundle exec )?(?:rspec|rake test|rails test)|python3? -m (?:pytest|unittest))/u],
-  // `git merge-base` i lista tagów tylko czytają, więc nie pieczętują.
-  ['seal', /^git (?:commit|push|tag(?! (?:-l|--list)\b)(?!$)|merge(?!-)|rebase|cherry-pick)\b|^gh pr (?:create|merge)\b/u],
-  ['install', /^(?:(?:npm|pnpm|yarn|bun) (?:install|add|ci|i)\b|(?:yarn|bun)$|pip3? install|bundle(?: install)?$|gem install|brew install|cargo add|go get)/u],
-  ['build', /^(?:(?:npm|pnpm|yarn|bun) (?:run )?(?:build|lint|typecheck|check)\b|tsc\b|eslint|prettier|biome|claude plugin validate|make\b|cargo (?:build|check|clippy)|go (?:build|vet)|rubocop)/u],
-  ['tear', /^(?:rm|rmdir|git (?:rm|clean|reset|restore))\b/u],
-  // Odczyty, które zwykłym kodem 1 mówią „nie” albo „różne”: to nie zawał.
-  ['trail', /^git (?:status|diff|log|show|blame|branch|stash list|reflog|rev-parse|ls-files|ls-remote|ls-tree|merge-base|cat-file|for-each-ref|describe|shortlog|config (?:--get\S*|-l|--list)|remote(?: (?:-v|--verbose|show|get-url)|$)|tag(?: (?:-l|--list)|$))\b|^gh (?:pr|issue|run) (?:view|list|diff|checks)\b/u],
-  ['look', /^(?:(?:ls|cat|head|tail|less|find|fd|rg|grep|tree|wc|pwd|which|file|stat|du|diff|cmp|jq|command -v|echo|printf|sort(?!.* -(?:-output|\w*o))|uniq|cut|awk(?!.* -(?:i ?|-include[ =])inplace)|tr|column|nl|basename|dirname|realpath|readlink|date|sed(?!.* -(?:-in-place|\w*i)))(?![\w.-])|test(?!\S)|\[\[? )/u],
-]
-
-// Scena idzie za rodzajem komendy, tak jak podpis: pieczętowanie to nie kopanie.
-// Odczyty i ślady gita świecą po ścianach, jak Grep.
+// Scena idzie za rodzajem komendy, tak jak podpis. Komenda, która robi to samo co narzędzie, ma jego
+// scenę: `cat` jak Read, `grep` jak Grep, `ls` jak Glob, `sed -i` jak Edit, `ssh` jak WebFetch.
 const SHELL_SCENES: Record<ShellKind, KruxScene> = {
   test: 'test',
   seal: 'seal',
   install: 'pick',
   build: 'build',
-  trail: 'torch',
-  tear: 'tear',
-  look: 'torch',
+  wait: 'wait',
+  glass: 'scout',
+  far: 'raven',
   dig: 'pick',
+  shape: 'hammer',
+  tear: 'tear',
+  path: 'plan',
+  haul: 'pick',
+  news: 'raven',
+  trail: 'torch',
+  look: 'torch',
+  runes: 'read',
+  roam: 'scout',
 }
+
+const READING = ['Krux czytać runy', 'Krux ślęczeć nad zwojem', 'Krux wodzić palcem po runach'] as const
+const SHAPING = ['Krux kuć', 'Krux przekuwać', 'Krux klepać na kowadle'] as const
+const GLASS = ['Krux patrzeć przez lunetę', 'Krux wypatrywać z daleka'] as const
+const FAR = ['Krux słać kruka', 'Krux słać gońca za góry'] as const
+const LISTING = ['Krux skrobać listę roboty', 'Krux stawiać krzyżyki na mapie'] as const
 
 const SHELL_VERBS: Record<ShellKind, readonly string[]> = {
   test: ['Krux bić próbę stali', 'Krux stukać w ostrze', 'Krux sprawdzać, czy stal trzymać'],
   seal: ['Krux pieczętować robotę', 'Krux odstawiać wózek na górę'],
   install: ['Krux ładować wózek', 'Krux znosić rudę'],
   build: ['Krux hartować', 'Krux wrzucać do pieca'],
-  trail: ['Krux czytać ślady w chodniku', 'Krux oglądać stare ślady'],
-  tear: ['Krux rozbierać', 'Krux wywalać gruz'],
-  look: ['Krux zaglądać w szczelinę', 'Krux świecić w kąt'],
+  wait: ['Krux czekać na znak', 'Krux czekać cierpliwie'],
+  glass: GLASS,
+  far: FAR,
   dig: ['Krux walić kilofem', 'Krux kruszyć skałę', 'Krux drążyć dalej'],
+  shape: SHAPING,
+  tear: ['Krux rozbierać', 'Krux wywalać gruz'],
+  path: ['Krux zmieniać chodnik', 'Krux wybierać szlak'],
+  haul: ['Krux nosić skrzynie', 'Krux przestawiać skrzynie'],
+  news: ['Krux pytać kruka o wieści', 'Krux wyglądać kruka z wieścią'],
+  trail: ['Krux czytać ślady w chodniku', 'Krux oglądać stare ślady'],
+  look: ['Krux zaglądać w szczelinę', 'Krux świecić w kąt'],
+  runes: READING,
+  roam: ['Krux rozglądać się', 'Krux wypatrywać z krzaka'],
 }
 
-type HereDocument = { delimiter: string; tabs: boolean; end: number }
+// Tyle znaków komendy mieszczą dwa wiersze podpisu obok płótna (`twoRows` w `band.ts`).
+const SHELL_TARGET = 56
 
-// Słowo delimitera po usunięciu cytowania i backslashy; jego treść nie jest
-// komendą. `<<-` pozwala na tabulatory przed delimiterem i w danych.
-function hereDocumentAt(command: string, offset: number): HereDocument | null {
-  let i = offset + 2
-  const tabs = command[i] === '-'
-  if (tabs) i += 1
-  while (command[i] === ' ' || command[i] === '\t') i += 1
-  let delimiter = ''
-  let quote = ''
-  let word = false
-  for (; i < command.length; i += 1) {
-    const char = command[i]!
-    if (char === '\\' && quote !== "'") {
-      const next = command[i + 1]
-      if (next === undefined) return null
-      if (quote === '"' && !'$`"\\\n'.includes(next)) { delimiter += char; continue }
-      if (next !== '\n') delimiter += next
-      word = true
-      i += 1
-    } else if (quote) {
-      if (char === quote) quote = ''
-      else delimiter += char
-    } else if (char === "'" || char === '"') {
-      quote = char
-      word = true
-    } else if (/\s|[;&|<>()]/u.test(char)) break
-    else { delimiter += char; word = true }
-  }
-  return word && quote === '' ? { delimiter, tabs, end: i } : null
-}
-
-type ShellPart = { text: string; background: boolean }
-
-// Kawałki łańcucha bez opakowań na przedzie (zmienne, `sudo`, `env`, `time`, `timeout`,
-// `nice`, `npx`, `uv run`) i bez opcji globalnych gita (`git -C repo commit`,
-// `git --no-pager log`). Samotne `&` puszcza w tło całą listę przed sobą, od poprzedniego
-// `;`, `&` albo nowej linii, z potokiem i `&&`/`||` (`npm test | tee log &`); `&&`, `>&`,
-// `&>` i `|&` nie.
-function shellChunks(command: unknown): ShellPart[] {
-  if (typeof command !== 'string') return []
-  // Separator w cytacie albo za backslashem należy do argumentu, nie łańcucha.
-  const parts: ShellPart[] = []
-  // Pierwszy kawałek bieżącej listy (`a | b && c`): samotne `&` puszcza w tło ją całą.
-  let list = 0
-  const documents: HereDocument[] = []
-  let quote = ''
-  let arithmetic = 0
-  let start = 0
-  for (let i = 0; i < command.length; i += 1) {
-    const char = command[i]!
-    if (char === '\\' && quote !== "'") {
-      i += 1
-      continue
-    }
-    if (quote) {
-      if (char === quote) quote = ''
-      continue
-    }
-    if (char === "'" || char === '"') quote = char
-    else if (arithmetic > 0) {
-      if (char === '(') arithmetic += 1
-      else if (char === ')') arithmetic -= 1
-    }
-    else if (char === '(' && command[i + 1] === '(') {
-      // `((...))` i `$((...))` używają << do przesuwania bitów, nie do danych heredoc.
-      arithmetic = 2
-      i += 1
-    }
-    else if (char === '#' && (i === 0 || /[\s;&|()]/u.test(command[i - 1]!))) {
-      parts.push({ text: command.slice(start, i), background: false })
-      const newline = command.indexOf('\n', i)
-      if (newline < 0) { start = command.length; break }
-      start = newline
-      i = newline - 1
-    }
-    else if (char === '<' && command[i + 1] === '<' && command[i - 1] !== '<' && command[i + 2] !== '<') {
-      const document = hereDocumentAt(command, i)
-      if (document !== null) { documents.push(document); i = document.end - 1 }
-    }
-    else if (char === ';' || char === '|' || char === '\n' || (char === '&' && command[i + 1] !== '>' && !/[<>|]/u.test(command[i - 1] ?? ''))) {
-      const background = char === '&' && command[i + 1] !== '&'
-      parts.push({ text: command.slice(start, i), background })
-      if (background) for (let k = list; k < parts.length; k += 1) parts[k]!.background = true
-      if (background || char === ';' || char === '\n') list = parts.length
-      if ((char === '&' || char === '|') && command[i + 1] === char) i += 1
-      else if (char === '|' && command[i + 1] === '&') i += 1
-      if (char === '\n' && documents.length > 0) {
-        let after = i + 1
-        for (const document of documents) {
-          while (after < command.length) {
-            const newline = command.indexOf('\n', after)
-            const end = newline < 0 ? command.length : newline
-            const line = command.slice(after, end)
-            after = newline < 0 ? command.length : end + 1
-            if ((document.tabs ? line.replace(/^\t+/u, '') : line) === document.delimiter) break
-          }
-        }
-        documents.length = 0
-        i = after - 1
-      }
-      start = i + 1
-    }
-  }
-  parts.push({ text: command.slice(start), background: false })
-  return parts
-    .map(({ text, background }) => ({
-      text: text
-        .replace(/^[\s({]+|[\s)}]+$/gu, '')
-        .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+|(?:sudo|env|time)\s+|timeout\s+(?:-[ks]\s+\S+\s+|-(?![ks]\s)\S+\s+)*\d\S*\s+|nice\s+(?:-n\s*\S+\s+|-\d+\s+)?|xvfb-run\s+(?:-\S+\s+)*|(?:npx|bunx|uvx)\s+(?:-p\s+\S+\s+)*|(?:uv|poetry|pipenv) run\s+)*/u, '')
-        // Program po ścieżce to ten sam program: `.venv/bin/pytest`, `bin/rails`, `node_modules/.bin/jest`.
-        .replace(/^(?:[\w.@~-]*\/)*\.?bin\/(?=[\w.-])/u, '')
-        .replace(/^git\s+(?:(?:-[Cc]\s+\S+|-[Pp]|--(?!help|version)[a-z][a-z-]*(?:=\S+)?)\s+)+/u, 'git ')
-        .replace(/\s+/gu, ' '),
-      background,
-    }))
-    // Zmiana katalogu to nie robota: `cd /repo && grep` dalej tylko patrzy.
-    .filter(({ text }) => text !== '' && !/^(?:cd|pushd|popd)(?:\s|$)/u.test(text))
-}
-
-function shellParts(command: unknown): string[] {
-  return shellChunks(command).map(part => part.text)
-}
-
-// Robota łańcucha puszczona w tle (`npm test > log 2>&1 &`): powłoka oddaje kod 0
-// od razu, więc wynik nic nie mówi o przebiegu. Ta sama robota na pierwszym planie
-// (`npm run dev & npm test`) albo z `wait` za nią (`npm test & wait`) daje prawdziwy wynik.
-export function inBackground(command: unknown): boolean {
-  const kind = bashKind(command)
-  const all = shellChunks(command)
-  const lastWait = all.findLastIndex(part => !part.background && /^wait(?:\s|$)/u.test(part.text))
-  const chunks = all.flatMap((part, index) => (shellKind(part.text) === kind ? [{ ...part, index }] : []))
-  return chunks.length > 0 && chunks.every(part => part.background && part.index > lastWait)
-}
-
-// Runner pytany o wersję, pomoc albo listę testów niczego nie sprawdza.
-const ASKS_RUNNER = /\s(?:--version|--help|-h|--list(?:Tests)?|--collect-only|--co)(?=\s|=|$)/u
-
-// Rodzaj kawałków łańcucha: rozpoznana robota ma priorytet nad resztą.
-export function shellKind(command: unknown): ShellKind {
-  const parts = shellParts(command)
-  for (const [kind, pattern] of SHELL_KINDS) {
-    if (parts.some(part => pattern.test(part) && !(kind === 'test' && ASKS_RUNNER.test(part)))) return kind
-  }
-  return 'dig'
-}
-
-// Rodzaj roboty narzędzia, jedyne miejsce tej decyzji: kronika bierze z niego
-// testy i zawały, a pas wie, kiedy Krux czeka na hordę. `null` — nic z tych rzeczy.
+// Rodzaj roboty narzędzia: kronika bierze z niego testy i zawały, a pas wie, kiedy Krux czeka
+// na hordę. `null` — nic z tych rzeczy.
 export type ToolWork = 'edit' | 'agent' | ShellKind
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
@@ -414,103 +283,8 @@ const AGENT_TOOLS = new Set(['Agent', 'Task'])
 export function workOf(tool: string, input: Record<string, unknown>): ToolWork | null {
   if (EDIT_TOOLS.has(tool)) return 'edit'
   if (AGENT_TOOLS.has(tool)) return 'agent'
-  if (tool === 'Bash') return bashKind(input.command)
+  if (tool === 'Bash') return shellKind(input.command)
   return null
-}
-
-// Rodzaj komendy powłoki dla `workOf` i dla sceny z podpisem: odczyt na początku
-// łańcucha nie może ukryć późniejszej komendy, ani jej błędu w kronice, ani roboty
-// na scenie (`ls && ./deploy.sh` to już kopanie, nie zaglądanie).
-// Słowa pętli i samo przypisanie (`S=/tmp/x`, `for f in *; do … done`) to nie robota, więc
-// łańcuch, który poza nimi tylko czyta, też tylko zagląda.
-const GLUE_AHEAD = /^(?:(?:do|then|else|elif|if|while|until|!)\s+)+/u
-const GLUE = /^(?:for\s.*|read(?:\s.*)?|do|done|then|else|fi|[A-Za-z_]\w*=\S*)$/u
-
-// Te same drukują treść z argumentów albo potoku: przekierowane do pliku już coś piszą
-// (`echo x > a.ts`), a nie patrzą. `grep x a > /tmp/b` dalej tylko szuka.
-const PRINTERS = /^(?:echo|printf|sort|uniq|cut|awk|tr|column|nl|sed)(?![\w.-])/u
-const QUOTED = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/gu
-const HARMLESS_REDIRECT = />>?\s*(?:&\s*[\d-]|\/dev\/(?:null|stdout|stderr|tty)(?!\S))/gu
-
-function writesFile(part: string): boolean {
-  return PRINTERS.test(part) && part.replace(QUOTED, 'q').replace(HARMLESS_REDIRECT, ' ').includes('>')
-}
-
-// Podstawienia (`$(…)`, `<(…)`, odwrotne apostrofy) to osobne komendy: na zewnątrz zostaje po nich
-// jedno słowo, a o tym, czy łańcuch tylko patrzy, decydują też one (`OUT=$(./deploy.sh)`).
-// Treść heredoc to dane z własnymi cudzysłowami, więc takiego łańcucha nie rozbiera.
-function unnest(command: string): { outer: string; inner: string[] } {
-  if (/<<(?!<)/u.test(command)) return { outer: command, inner: [] }
-  const inner: string[] = []
-  let outer = ''
-  let quote = ''
-  for (let i = 0; i < command.length; i += 1) {
-    const char = command[i]!
-    const end = quote === "'" ? -1 : char === '`' ? command.indexOf('`', i + 1) : /^(?:\$\((?!\()|[<>]\()/u.test(command.slice(i, i + 3)) && (char === '$' || quote === '') ? closeOf(command, i + 2) : -1
-    if (end >= 0) {
-      inner.push(command.slice(i + (char === '`' ? 1 : 2), end))
-      outer += '$_'
-      i = end
-      continue
-    }
-    if (char === '\\' && quote !== "'") {
-      outer += command.slice(i, i + 2)
-      i += 1
-      continue
-    }
-    if (quote === '' ? char === "'" || char === '"' : char === quote) quote = quote === '' ? char : ''
-    outer += char
-  }
-  return { outer, inner }
-}
-
-// Nawias, który zamyka podstawienie zaczęte przed `from`; -1, gdy go nie ma.
-function closeOf(command: string, from: number): number {
-  let quote = ''
-  let depth = 1
-  for (let i = from; i < command.length; i += 1) {
-    const char = command[i]!
-    if (char === '\\' && quote !== "'") i += 1
-    else if (quote !== '') quote = char === quote ? '' : quote
-    else if (char === "'" || char === '"') quote = char
-    else if (char === '(') depth += 1
-    else if (char === ')' && (depth -= 1) === 0) return i
-  }
-  return -1
-}
-
-function bashKind(command: unknown): ShellKind {
-  if (typeof command !== 'string') return 'dig'
-  const { outer, inner } = unnest(command)
-  const kind = shellKind(outer)
-  if (kind !== 'look' && kind !== 'trail' && kind !== 'dig') return kind
-  const parts = shellParts(outer).map(part => part.replace(GLUE_AHEAD, '')).filter(part => !GLUE.test(part))
-  const kinds = parts.map(part => (writesFile(part) ? 'dig' : shellKind(part)))
-  if (!inner.map(bashKind).every(work => work === 'look' || work === 'trail')) return 'dig'
-  if (kinds.length === 0 || !kinds.every(work => work === 'look' || work === 'trail')) return 'dig'
-  return kinds.includes('trail') ? 'trail' : 'look'
-}
-
-// Scena pieczęci obejmuje też push, tag i PR. Kronika liczy wyłącznie commit,
-// a próbny przebieg nie zapisuje commita; tekst wiadomości może zawierać nazwę flagi.
-// Najkrótsze jednoznaczne prefiksy: `--d` koliduje z date, `--s` ze signoff/status/squash,
-// `--p` z patch/pathspec, a `--po` z post-rewrite. Formaty statusu też oznaczają próbę.
-const COMMIT_PREVIEWS = [['dry-run', 2], ['short', 2], ['porcelain', 3], ['long', 1]] as const
-
-export function isCommitCommand(command: unknown): boolean {
-  return shellParts(command).some(part => {
-    if (!/^git commit(?:\s|$)/u.test(part)) return false
-    const words = part.match(/(?:[^\s"'\\]|\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*')+/gu) ?? []
-    const args = words.slice(2).map(word => word.replace(/^(["'])([\s\S]*)\1$/u, '$2'))
-    for (let i = 0; i < args.length; i += 1) {
-      const arg = args[i]!
-      if (arg === '--') break
-      // Wiadomość po `-m` także w złożonych krótkich flagach (`-am`, `-qm`).
-      if (['--message', '--file'].includes(arg) || /^-[^-]*[mF]$/u.test(arg)) { i += 1; continue }
-      if (arg.startsWith('--') && COMMIT_PREVIEWS.some(([name, minimum]) => arg.length - 2 >= minimum && name.startsWith(arg.slice(2)))) return false
-    }
-    return true
-  })
 }
 
 // Co kowal robi przy danym narzędziu. Zawsze Krux, nigdy kumpel: kumpel dostaje
@@ -519,11 +293,11 @@ export function isCommitCommand(command: unknown): boolean {
 export function describeTool(tool: string, input: Record<string, unknown>, seed = 0): KruxActivity {
   switch (tool) {
     case 'Read':
-      return { verb: pick(['Krux czytać runy', 'Krux ślęczeć nad zwojem', 'Krux wodzić palcem po runach'], seed), target: basename(input.file_path), scene: 'read' }
+      return { verb: pick(READING, seed), target: basename(input.file_path), scene: 'read' }
     case 'Edit':
     case 'MultiEdit':
     case 'NotebookEdit':
-      return { verb: pick(['Krux kuć', 'Krux przekuwać', 'Krux klepać na kowadle'], seed), target: basename(input.file_path ?? input.notebook_path), scene: 'hammer' }
+      return { verb: pick(SHAPING, seed), target: basename(input.file_path ?? input.notebook_path), scene: 'hammer' }
     case 'Write':
       return { verb: pick(['Krux wykuć nowe', 'Krux odlewać nowe', 'Krux ciosać od zera'], seed), target: basename(input.file_path), scene: 'hammer' }
     case 'Grep':
@@ -531,11 +305,11 @@ export function describeTool(tool: string, input: Record<string, unknown>, seed 
     case 'Glob':
       return { verb: pick(['Krux wypatrywać z krzaka', 'Krux szukać tropu', 'Krux rozglądać się'], seed), target: clip(input.pattern, 32), scene: 'scout' }
     case 'Bash': {
-      const kind = bashKind(input.command)
-      return { verb: pick(SHELL_VERBS[kind], seed), target: clip(input.command, 40), scene: SHELL_SCENES[kind] }
+      const { kind, target } = shellWork(input.command)
+      return { verb: pick(SHELL_VERBS[kind], seed), target: clip(target, SHELL_TARGET), scene: SHELL_SCENES[kind] }
     }
     case 'WebFetch':
-      return { verb: pick(['Krux słać gońca po zwój', 'Krux słać gońca'], seed), target: clip(input.url, 40), scene: 'raven' }
+      return { verb: pick(['Krux słać gońca po zwój', 'Krux słać gońca'], seed), target: clip(address(input.url), 40), scene: 'raven' }
     case 'WebSearch':
       return { verb: pick(['Krux pytać po traktach', 'Krux słać gońca na zwiad'], seed), target: clip(input.query, 40), scene: 'raven' }
     case 'Agent':
@@ -549,7 +323,7 @@ export function describeTool(tool: string, input: Record<string, unknown>, seed 
     case 'TodoWrite':
     case 'TaskCreate':
     case 'TaskUpdate':
-      return { verb: 'Krux skrobać listę roboty', target: '', scene: 'plan' }
+      return { verb: pick(LISTING, seed), target: '', scene: 'plan' }
     // Kumpel oddaje raport tym narzędziem silnika: zwija zwój, zaraz go rzuci.
     case 'SubagentHandback':
       return { verb: 'Krux oddawać meldunek', target: '', scene: 'read' }
@@ -570,10 +344,23 @@ export function describeTool(tool: string, input: Record<string, unknown>, seed 
     case 'ToolSearch':
       return { verb: 'Krux grzebać w skrzyni z narzędziami', target: clip(input.query, 40), scene: 'scout' }
     default:
-      // Narzędzie MCP gada z cudzą kuźnią: wieść niesie kruk, jak przy sieci.
-      if (tool.startsWith('mcp__')) return { verb: pick(['Krux słać kruka', 'Krux słać gońca za góry'], seed), target: tool.split('__').slice(1).join('/'), scene: 'raven' }
+      if (tool.startsWith('mcp__')) return describeMcp(tool, input, seed)
       return { verb: pick(['Krux dłubać', 'Krux majstrować', 'Krux kręcić korbą'], seed), target: tool, scene: 'hammer' }
   }
+}
+
+// Narzędzie MCP gada z cudzą kuźnią, więc wieść niesie kruk, jak przy sieci. Dwa wyjątki: przeglądarkę
+// i ekran Krux ogląda przez lunetę, a listę roboty skrobie na mapie. Serwer, który zamiast nazwy ma
+// sam identyfikator, w podpisie milczy.
+const SCREEN_SERVER = /browser|chrome|playwright|puppeteer|devtools|computer-use|simulator/iu
+const LIST_TOOL = /(?:^|_)(?:plan|todos?|checklist)(?:_|$)/iu
+
+function describeMcp(tool: string, input: Record<string, unknown>, seed: number): KruxActivity {
+  const [, server = '', ...rest] = tool.split('__')
+  const name = rest.join('/')
+  if (LIST_TOOL.test(name)) return { verb: pick(LISTING, seed), target: '', scene: 'plan' }
+  if (SCREEN_SERVER.test(server)) return { verb: pick(GLASS, seed), target: clip(address(input.url) || input.action, 40) || name, scene: 'scout' }
+  return { verb: pick(FAR, seed), target: /^[\da-f]{8}-/iu.test(server) ? name : [server, name].filter(Boolean).join('/'), scene: 'raven' }
 }
 
 // Kawałek `tool` ze strumienia zna tylko nazwę narzędzia. Scena powłoki zależy od

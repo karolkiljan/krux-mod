@@ -5,7 +5,7 @@ import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, 
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
-import { EMPTY_CREW, crewAfter } from './crew'
+import { EMPTY_CREW, crewAfter, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
@@ -270,11 +270,10 @@ async function showStep($: EngineInterface, agentId: string | undefined, doing: 
   if (isStaying) $.clock.after(PHASE_SETTLE_MS, () => settle($, doing.startedAt))
 }
 
-// Stanowisko, przy którym Krux zostaje na czas dumania i pisania. Rogu i pytania nie przeciąga.
+// Stanowisko, przy którym Krux zostaje na czas dumania i pisania.
 function stationAfter(before: KruxActivity | null, scene: KruxScene): KruxScene | undefined {
-  if (before === null || (scene !== 'think' && scene !== 'write')) return undefined
-  const last = before.station ?? before.scene
-  return last === 'think' || last === 'write' || last === 'horn' || last === 'ask' ? undefined : last
+  const last = before?.station ?? before?.scene
+  return last !== undefined && staysAt(last, scene) ? last : undefined
 }
 
 // Ta sama faza trwa dalej: Krux odnosi sprzęt i bierze się do dumania albo pisania.
@@ -894,19 +893,19 @@ export const register: Register = on => {
       const caption = [[plan.verb, plan.target].filter(Boolean).join(' '), plan.tally].filter(Boolean).join(' · ')
       return Box({ flexDirection: 'column', children: [...rule, Text({ dimColor: true, wrap: 'truncate-end', children: [`⚒ ${caption}`] }), theirs] })
     }
-    const captionLines = [
-      Text({ bold: true, color: KRUX_COLOR, wrap: 'truncate-end', children: [plan.verb] }),
-      ...(plan.target ? [Text({ dimColor: true, wrap: 'truncate-middle', children: [plan.target] })] : []),
-      ...(plan.tally ? [Text({ dimColor: true, wrap: 'truncate-end', children: [plan.tally] })] : []),
-    ]
+    const verb = Text({ bold: true, color: KRUX_COLOR, wrap: 'truncate-end', children: [plan.verb] })
+    const targets = plan.targetRows.filter(Boolean).map(row => Text({ dimColor: true, wrap: 'truncate-middle', children: [row] }))
+    const tally = plan.tally ? [Text({ dimColor: true, wrap: 'truncate-end', children: [plan.tally] })] : []
+    // Podpis w jednym wierszu nad rysunkiem: ścieśnia się sam cel, czasownik i ukryci kumple stoją cali.
+    const whole = (line: RenderElement) => Box({ flexShrink: 0, children: [line] })
+    const captionRow = () => Box({ flexDirection: 'row', columnGap: CAPTION_GAP, ...(desk ? {} : { height: 1 }), children: [whole(verb), ...targets, ...tally.map(whole)] })
     if (desk && 'Svg' in table) {
       const art = table.Svg({ ...(await deskArt($, `band:${e.requestId}`, Forge, plan.stage.props, [plan.verb, plan.target].filter(Boolean).join(' '))) })
-      // Podpis w jednym wierszu nad rysunkiem: czasownik, cel i ukryci kumple obok siebie.
-      return Box({ flexDirection: 'column', children: [Box({ flexDirection: 'row', columnGap: CAPTION_GAP, children: captionLines }), art, theirs] })
+      return Box({ flexDirection: 'column', children: [captionRow(), art, theirs] })
     }
     const forge = table.Client({ key: 'forge', module: './forge.ts', props: plan.stage.props, width: plan.stage.width, height: plan.stage.height })
-    if (plan.above) return Box({ flexDirection: 'column', children: [...rule, Box({ flexDirection: 'row', columnGap: CAPTION_GAP, height: 1, children: captionLines }), forge, theirs] })
-    const caption = Box({ flexDirection: 'column', width: CAPTION_COLUMNS, children: captionLines })
+    if (plan.above) return Box({ flexDirection: 'column', children: [...rule, captionRow(), forge, theirs] })
+    const caption = Box({ flexDirection: 'column', width: CAPTION_COLUMNS, children: [verb, ...targets, ...tally] })
     return Box({
       flexDirection: 'column',
       children: [...rule, Box({ flexDirection: 'row', columnGap: CAPTION_GAP, alignItems: 'flex-start', children: [caption, forge] }), theirs],
@@ -925,7 +924,7 @@ export const register: Register = on => {
   })
 
   // Krux na spacerze po dole rozmowy: komórka bez szerokości obok pola wpisywania, a z niej płótno,
-  // które pływa nad tekstem. Rozmiar pływania podaje silnik.
+  // które pływa nad tekstem. Rozmiar pływania podaje silnik. Przy robocie nic nad rozmową nie wisi.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)

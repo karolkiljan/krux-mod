@@ -70,6 +70,11 @@ test('between tools Krux thinks and writes where he stands, and only a long phas
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describePhase('write', 0), startedAt: 9_900 } }, 0)
   expect(crew.members[0]).toMatchObject({ scene: 'torch', startedAt: 9_500 })
   expect(crew.bubble!.text).toBe('skrobać odpowiedź')
+  // Z ławy po czekaniu wstaje.
+  crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describeTool('Bash', { command: 'sleep 60' }), startedAt: 10_000 } }, 0)
+  expect(crew.members[0]!.scene).toBe('wait')
+  crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describePhase('think', 0), startedAt: 10_500 } }, 0)
+  expect(crew.members[0]).toMatchObject({ scene: 'think', startedAt: 10_500 })
 })
 
 test('the caption names the work, the bubble sits over its speaker', async () => {
@@ -162,6 +167,25 @@ test('each start of work becomes the effort clock on the canvas, never on the so
   expect(waiting.stage!.props.orcs[0]!.workAt).toBe(undefined)
   expect(waiting.stage!.props.orcs[1]!.workAt).toBe(8_000)
   expect(bandPlan({ ...reading, members: [NIUCH], waiting: true }).stage!.props.orcs[1]!.workAt).toBe(undefined)
+})
+
+test('waiting for a sign is no effort: Krux and a mate sit down and do not sweat', () => {
+  const activity = { ...describeTool('Bash', { command: 'sleep 60; gh run view 5' }, 0), startedAt: 9_000 }
+  const plan = bandPlan({ ...AT_WORK, activity, members: [{ ...NIUCH, scene: 'wait', startedAt: 8_000 }] })
+  expect([plan.verb, plan.target]).toEqual(['Krux czekać na znak', 'gh run view 5'])
+  expect(plan.stage!.props.orcs.map(orc => [orc.scene, orc.workAt])).toEqual([['lounge', undefined], ['lounge', undefined]])
+})
+
+test('beside a tall stage a long target takes two rows, broken at a space when it can be', () => {
+  const rows = (target: string, site: Partial<BandInput> = {}) => bandPlan({ ...AT_WORK, activity: { ...AT_WORK.activity!, target }, ...site }).targetRows
+  const long = 'npx vitest run src/components/Header.test.ts'
+  expect(rows('app.ts')).toEqual(['app.ts'])
+  expect(rows(long)).toEqual(['npx vitest run', 'src/components/Header.test.ts'])
+  // Pierwsze słowo za krótkie na cały wiersz: łamie się w pół drugiego.
+  expect(rows(`git ${'x'.repeat(40)}`)).toEqual([`git ${'x'.repeat(24)}`, 'x'.repeat(16)])
+  // Nad płótnem i na niskim pasie podpis ma jeden wiersz.
+  expect(rows(long, { columns: 80, rows: 8 })).toEqual([long])
+  expect(rows(long, { rows: 3 })).toEqual([long])
 })
 
 test('only fresh cues reach the canvas', async () => {

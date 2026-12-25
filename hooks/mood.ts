@@ -111,6 +111,7 @@ const THOUGHTS: Record<KruxActivity['scene'], readonly string[]> = {
   ask: ['Morra wiedzieć.', 'Hmm…?', 'Czekać na słowo…'],
   think: ['Hmm…', 'Ważyć to…', 'Myśl mielić…'],
   write: ['Ciąć zbędne…', 'Runa po runie.', 'Krótko. Konkret.'],
+  wait: ['Jeszcze nic…', 'Cicho tam…', 'Czekać trzeba…'],
 }
 
 export type BubbleInput = {

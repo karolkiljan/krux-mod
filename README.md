@@ -53,7 +53,7 @@ Bez `on`/`off` komenda odwraca tryb. `/krux` działa także w trakcie tury i nie
 
 ## Co widać
 
-- **Kowal nad promptem.** Scena idzie za robotą: przy edycji Krux kuje, przy szukaniu świeci pochodnią, przy czytaniu rozwija zwój, przy sieci wysyła kruka, przy testach robi próbę stali, przy commicie bije pieczęć, przy budowaniu dmie w piec. Sprzęt wisi na ścianie: Krux po niego idzie i go odnosi.
+- **Kowal nad promptem.** Scena idzie za robotą: przy edycji Krux kuje, przy szukaniu świeci pochodnią, przy czytaniu rozwija zwój, do sieci, na serwer, na GitHuba i do innego agenta wysyła kruka, stronę w przeglądarce ogląda przez lunetę, przy testach robi próbę stali, przy commicie bije pieczęć, przy budowaniu dmie w piec, a gdy Claude tylko na coś czeka, siada z kuflem albo fajką. Komenda w powłoce ma tę samą scenę co narzędzie od tej samej roboty. Podpis obok mówi, nad czym idzie robota: plik, szukane słowo, tytuł commita. Sprzęt wisi na ścianie: Krux po niego idzie i go odnosi.
 - **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa, a na koniec rzuca mu zwój. W wolnej chwili kumple wpadają na kufel, grają w kości albo kłócą się o robotę.
 - **Reakcje.** Zielone testy, czerwone testy, commit czy padłe budowanie zmieniają miny i ruch orków. Dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi; po robocie nikt nic nie komentuje.
 - **Rozmowa.** W terminalu tabliczki `⚒ Krux` i `Morra` (Morra to Ty) oraz kreska przy odpowiedzi, zielona po zielonych testach i czerwona po padłych. Spinner i linia na końcu tury mówią po orkowemu („Klepano for 5s”), nową sesję wita Krux zamiast maskotki, a puste pole podpowiada przykład.

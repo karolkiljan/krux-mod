@@ -4,9 +4,10 @@ export type KruxModes = Record<KruxMode, boolean>
 
 // Scena kowala nad promptem: młot przy kuciu, kilof przy kopaniu w powłoce, próba stali przy
 // testach, pieczęć przy commicie i pushu, piec przy budowaniu, rozbiórka przy `rm`, pochodnia
-// przy Grep i odczytach w powłoce, krzak przy Glob, zwój przy czytaniu, mapa przy planie, kruk
-// przy sieci i MCP, róg przy hordzie, znak zapytania przy pytaniu; dumanie, gdy model myśli,
-// pisanie, gdy pisze odpowiedź.
+// przy Grep i śladach gita, krzak i luneta przy Glob i przeglądarce, zwój przy czytaniu pliku, mapa
+// przy planie i zmianie gałęzi, kruk przy sieci, MCP i innych agentach, róg przy hordzie, znak
+// zapytania przy pytaniu; dumanie, gdy model myśli, pisanie, gdy pisze odpowiedź, a gdy tylko czeka
+// (`sleep`, pętla ze `sleep`), `wait`: na płótnie ten sam odpoczynek co czekanie na hordę.
 export type KruxScene =
   | 'hammer'
   | 'pick'
@@ -23,6 +24,7 @@ export type KruxScene =
   | 'ask'
   | 'think'
   | 'write'
+  | 'wait'
 
 export type KruxActivity = {
   verb: string

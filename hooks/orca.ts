@@ -3,6 +3,7 @@
 // rozmowy. Plik niesie dane wejściowe pasa, nie klatki: panel sam liczy plan (`bandPlan`) pod
 // swoją szerokość i sam tyka zegarem płótna. Czyste funkcje: `$`, zapis i zegar są w `register.ts`.
 
+import type { KruxScene } from '../types'
 import type { BackdropValues } from './backdrop'
 import type { BandInput } from './band'
 
@@ -41,8 +42,15 @@ export function orcaSceneKey(scene: OrcaScene): string {
   return JSON.stringify(rest)
 }
 
+// Panel w Orca chodzi na własnej kopii kodu, bywa starszy niż mod i na scenie, której nie zna, staje.
+// Czekanie (`wait`) przyszło po pierwszej wersji pliku, więc idzie do niego słowami, które zna każdy
+// panel: dumanie na ławie, bez wysiłku.
+function known(doing: { scene: KruxScene }): object {
+  return doing.scene === 'wait' ? { ...doing, scene: 'think', station: 'lounge', startedAt: undefined } : doing
+}
+
 export function orcaSceneText(scene: OrcaScene): string {
-  return `${JSON.stringify(scene)}\n`
+  return `${JSON.stringify({ ...scene, activity: scene.activity && known(scene.activity), members: scene.members.map(known) })}\n`
 }
 
 // Odczyt po stronie Orca: plik z innej wersji albo uszkodzony to brak sceny, nie wyjątek.

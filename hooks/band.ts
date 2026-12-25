@@ -5,7 +5,8 @@
 import type { KruxActivity, KruxBubble, KruxCue, KruxHordeMember, KruxMoods } from '../types'
 import type { ForgeOrc, ForgeProps } from './forge'
 import { bubbleFor } from './mood'
-import { ANNEX_MAX, ANNEX_MIN, ORC_GAP, ORC_WIDTH, bandColumns, canvasColumns, hasHearth } from './sprites'
+import { ANNEX_MAX, ANNEX_MIN, ORC_GAP, ORC_WIDTH, bandColumns, canvasColumns, hasHearth, stageOf } from './sprites'
+import { graphemes } from './terminal-text'
 import { restVerb } from './voice'
 
 // Podpis z lewej, przerwa 2 kolumny, za nim płótno.
@@ -60,10 +61,22 @@ export type BandPlan = {
   above: boolean
   verb: string
   target: string
+  // Cel w wierszach: obok wysokiego płótna dwa, bo i tak jest tam pusto, inaczej jeden.
+  targetRows: string[]
   // Wyłącznie ukryci kumple: „+N z hordy”, bez licznika uderzeń.
   tally: string
   // `null`: za wąsko albo za nisko na płótno — pas to jedna linia tekstu.
   stage: { props: ForgeProps; width: number; height: number } | null
+}
+
+// Dwa wiersze podpisu: łamią się na spacji, a gdy pierwsze słowa są za krótkie, w pół słowa. Nadmiar
+// drugiego wiersza tnie już silnik.
+function twoRows(target: string): string[] {
+  const letters = graphemes(target)
+  if (letters.length <= CAPTION_COLUMNS) return [target]
+  const space = letters.slice(0, CAPTION_COLUMNS + 1).lastIndexOf(' ')
+  const cut = space >= CAPTION_COLUMNS / 2 ? space : CAPTION_COLUMNS
+  return [letters.slice(0, cut).join(''), letters.slice(cut).join('').trimStart()]
 }
 
 export function bandPlan(input: BandInput): BandPlan {
@@ -90,10 +103,12 @@ export function bandPlan(input: BandInput): BandPlan {
   // tam, gdzie czekał, zamiast dąć od nowa.
   const handedBack = input.activity?.scene === 'horn' && (input.cues ?? []).some(cue => cue.kind === 'handoff' && cue.until > input.now)
   const lounging = handedBack || (members.length > 0 && (!working || input.waiting))
+  // Kto tylko czeka na znak, siedzi, więc się nie poci: `workAt` mierzy wysiłek.
+  const isBusy = !lounging && input.activity?.scene !== 'wait'
   const orcs: ForgeOrc[] = [
     // W spoczynku Krux czuwa przy palenisku; kumple odpoczywają w kwaterach.
-    { key: 'krux', face: 'Krux', scene: lounging ? 'lounge' : working ? (input.activity?.station ?? input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(!lounging && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) },
-    ...shown.map(member => ({ key: member.agentId, face: member.mate, scene: member.scene, mood: member.mate ? input.moods.faces[member.mate] : ('calm' as const), ...(member.startedAt === undefined ? {} : { workAt: member.startedAt }) })),
+    { key: 'krux', face: 'Krux', scene: lounging ? 'lounge' : working ? stageOf(input.activity?.station ?? input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(isBusy && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) },
+    ...shown.map(member => ({ key: member.agentId, face: member.mate, scene: stageOf(member.scene), mood: member.mate ? input.moods.faces[member.mate] : ('calm' as const), ...(member.startedAt === undefined || member.scene === 'wait' ? {} : { workAt: member.startedAt }) })),
   ]
   // Krok kumpla, którego już nie ma na scenie, nie wisi nad nikim.
   const gone = input.held !== null && input.held.key !== 'krux' && !members.some(member => member.agentId === input.held!.key)
@@ -110,7 +125,7 @@ export function bandPlan(input: BandInput): BandPlan {
   const tally = hidden > 0 ? `+${hidden} z hordy` : ''
   // Kreska zabiera wiersz, więc staje tylko nad pasem, który mieści się cały.
   const rule = input.rows >= Math.max(1, height) + 1
-  if (height === 0) return { rule, above: false, verb, target, tally, stage: null }
+  if (height === 0) return { rule, above: false, verb, target, targetRows: [target], tally, stage: null }
   // Orkowie chodzą po jednej podłodze przez cały pas, od podpisu do prawej krawędzi.
   const floor = Math.max(bandColumns(slots), room)
   // Chodnik tylko za pełnym pokojem na wysokim pasie i tylko, gdy mieści choć jedno przęsło.
@@ -133,5 +148,5 @@ export function bandPlan(input: BandInput): BandPlan {
     cues: (input.cues ?? []).filter(cue => cue.until > input.now),
     now: input.now,
   }
-  return { rule, above: isAbove, verb, target, tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
+  return { rule, above: isAbove, verb, target, targetRows: tall && !isAbove ? twoRows(target) : [target], tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
 }
