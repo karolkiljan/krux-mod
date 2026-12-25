@@ -50,8 +50,8 @@ function stick(scene: readonly string[], rows: readonly string[], x: number, bot
 
 // Ork w głębi, od najbliższego: trzy wielkości i krok na zmianę, jak `FAR_ORCS`. `b` to jego fartuch.
 const FAR_HEADS: readonly Frame[] = [
-  ['............', '....1111....', '..gg1111gg..', 'gggg1111gggg', 'ggrrggggrrgg', '.grrggggrrg.', '..gggggggg..', '..gg3333gg..'],
-  ['........', '..1111..', '.g1111g.', 'gg1111gg', 'ggrggrgg', 'ggrggrgg', '.gggggg.', '..gggg..'],
+  ['..gg1111gg..', '.ggg1111ggg.', 'ggrrggggrrgg', 'ggrrggggrrgg', '.gggggggggg.', '..tggggggt..', '..tg3333gt..', '..gggggggg..'],
+  ['..gggg..', '.gggggg.', 'ggrggrgg', 'ggrggrgg', 'gggggggg', '.gggggg.', '.gg33gg.', '..gggg..'],
   ['gg11gg', 'gggggg', 'grggrg', 'gggggg'],
 ]
 const FAR_BODIES: readonly (readonly [Frame, Frame])[] = [
