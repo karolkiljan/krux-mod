@@ -517,7 +517,8 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   }))
   const watching = props.orcs.find(orc => orc.key === 'krux')?.scene
   const settled = (actor: Actor | undefined) => actor !== undefined && actor.pending === undefined && actor.errand === undefined && actor.leftAt === null && actor.rise === undefined && actor.track.scene === watching && trackLooping(actor.track, frame)
-  const tucked = !fetching || first || settled(cooled.krux)
+  // Krux na spacerze (nie ma go w składzie): kuźnia stoi pusta i nie ma na kogo czekać.
+  const tucked = !fetching || first || (watching === undefined ? cooled.krux === undefined : settled(cooled.krux))
   // Domy przestawiamy raz na klatkę: silnik odpina płótno po 3 zapisach stanu bez tyknięcia.
   const layout = state.laidAt !== frame
   // Kumpel wpada do Kruxa, który sam stoi przy robocie od 6 s; w spoczynku, gdy już grzeje dłonie
@@ -589,9 +590,16 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     changed = true
   }
   // Gość z kwater nie jest w propsach: wychodzi sam, po scence.
-  for (const [key, actor] of Object.entries(actors)) if (!keys.has(key) && !visiting(key) && (actor.leftAt === null || props.still)) leave(key, actor)
-  // Kumpel jeszcze odkłada robotę albo rzuca zwój: Krux stoi i czeka, żeby go złapać.
+  const dismiss = (key: string) => {
+    const actor = actors[key]
+    if (actor !== undefined && !keys.has(key) && !visiting(key) && (actor.leftAt === null || props.still)) leave(key, actor)
+  }
+  for (const key of Object.keys(actors)) if (key !== 'krux') dismiss(key)
+  // Kumpel jeszcze odkłada robotę albo rzuca zwój: Krux stoi i czeka, żeby go złapać. Na spacer też
+  // wychodzi dopiero potem.
   const expecting = Object.entries(actors).some(([key, actor]) => key !== 'krux' && actor.leftAt !== null && frame < actor.leftAt)
+  if (expecting) present.add('krux')
+  else dismiss('krux')
   for (const orc of props.orcs) {
     const prior = actors[orc.key]
     // Po zwężeniu płótna kumpel za ostatnim slotem bierze wolny slot i robi dalej; bez wolnego schodzi.
@@ -634,7 +642,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       const there = prior === undefined ? null : placeOf(prior, frame, stage)
       const rises = fetching && !first
       const door = doorX(orc.face, stage, hearth)
-      const from = first || props.still ? slotX(slot) : rises ? (there?.x ?? door) : slot === 0 ? slotX(slot) : stage
+      const from = first || props.still ? slotX(slot) : rises ? (there?.x ?? door) : stage
       const fresh = rises && there === null && orc.face !== null
       // Kilku wezwanych naraz wychodzi z tych samych drzwi po kolei: w progu stoi jeden, następny
       // wychodzi, gdy poprzedni z niego zejdzie. Inaczej szliby wzdłuż ściany jedną zlepioną sylwetką.

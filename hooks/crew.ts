@@ -36,7 +36,7 @@ export function staysAt(station: KruxScene, phase: KruxScene): boolean {
 }
 
 // Stan sprzed tej wersji nie ma znaków: brak to pusta lista.
-function cuesOf(crew: KruxCrew): KruxCue[] {
+export function cuesOf(crew: KruxCrew): KruxCue[] {
   return crew.cues ?? []
 }
 

@@ -5,7 +5,7 @@ import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, 
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
-import { EMPTY_CREW, crewAfter, staysAt } from './crew'
+import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
@@ -16,7 +16,7 @@ import { MORRA_COLOR } from './palette'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
 import { SPACER_MIN } from './spacer'
-import type { SpacerProps, StrollCue } from './spacer'
+import type { SpacerProps } from './spacer'
 import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
 import { drawHeadless, headless, svgOf } from './vector'
@@ -127,6 +127,8 @@ const messageMoods = new Map<string, KruxMood>()
 const underway = new Map<string | undefined, KruxActivity[]>()
 // W tej turze coś się stało: miny z niej przeżyją początek następnej, starsze gasną.
 let isEventful = false
+// Tury od początku sesji: po każdej Krux wychodzi na spacer inną drogą.
+let turns = 0
 
 // Najstarsze wpisy wypadają pierwsze (kolejność wstawiania Map i Set). Limity z dużym zapasem,
 // żeby przerysowana dawna wiadomość nic nie zgubiła, a długa sesja nie rosła bez końca.
@@ -515,10 +517,20 @@ function orcaSoon($: EngineInterface): void {
   })
 }
 
-// Czy Krux chodzi po rozmowie zamiast stać w kuźni: tryb `spacer` tam, gdzie silnik daje pływające
-// płótno. W terminalu daje je tylko na pełnym ekranie. W bezruchu nie ma spaceru: Krux stoi w kuźni.
-function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes, isStill: boolean): boolean {
-  if (!now.spacer || !now.persona || !now.animacje || isStill || faulted.has('spacer.ts')) return false
+// Kuźnia ma co pokazać: Claude robi swoje, kuje jeszcze kumpel w tle albo Krux odbiera od niego zwój
+// i cieszy się z ostatniego wyniku.
+async function isForgeBusy($: EngineInterface, isWorking: boolean): Promise<boolean> {
+  const scene = await read($, crew)
+  if (isWorking || scene.members.length > 0) return true
+  const now = await $.clock.now()
+  return cuesOf(scene).some(cue => cue.until > now)
+}
+
+// Czy Krux chodzi po rozmowie zamiast stać w kuźni: tryb `spacer` w spoczynku, tam, gdzie silnik daje
+// pływające płótno (w terminalu tylko na pełnym ekranie). Przy robocie stoi w kuźni, bo tylko tam widać,
+// co się robi. W bezruchu nie ma spaceru.
+function canStroll(e: { surface: string; viewport?: { isFullscreen?: boolean } }, now: KruxModes, isStill: boolean, isBusy: boolean): boolean {
+  if (isBusy || isStill || !now.spacer || !now.persona || !now.animacje || faulted.has('spacer.ts')) return false
   return e.surface === DESK_SURFACE || (e.surface === GRID_SURFACE && e.viewport?.isFullscreen === true)
 }
 
@@ -529,8 +541,8 @@ function pixelRows(rows: readonly string[], Box: ClientElements['Box'], Text: Cl
 
 // Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
 // spaceru: bez niego nikt by go nie odwołał, a kuźnia sama pyta swoją powierzchnię.
-function strollOn(e: Parameters<typeof canStroll>[0], now: KruxModes, isStill: boolean): { isStill: boolean; isOut: boolean } {
-  const strolls = canStroll(e, now, isStill)
+function strollOn(e: Parameters<typeof canStroll>[0], now: KruxModes, isStill: boolean, isBusy: boolean): { isStill: boolean; isOut: boolean } {
+  const strolls = canStroll(e, now, isStill, isBusy)
   const isCalm = strolls && calmSurfaces.has(e.surface)
   return { isStill: isStill || isCalm, isOut: strolls && !isCalm }
 }
@@ -639,6 +651,7 @@ export const register: Register = on => {
     // Mina mówi o ostatniej robocie. Po całej turze bez zdarzeń nie barwi już odpowiedzi o czymś innym.
     if (!isEventful && (await read($, moods)).fade > 0) await update($, moods, () => CALM)
     isEventful = false
+    turns += 1
     underway.delete(undefined)
     await update($, working, () => true)
     await update($, strikes, () => 0)
@@ -859,8 +872,8 @@ export const register: Register = on => {
     if (!now.persona || !now.animacje || (!isWorking && !now.kowal)) return next(e)
     const table = $.ui.resolve(e)
     const hasClient = 'Client' in table && !faulted.has('forge.ts')
-    // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi pusta, a w pasie zostaje sam podpis.
-    const { isStill, isOut } = strollOn(e, now, await read($, still))
+    // Krux na spacerze: dwóch naraz nie ma, więc kuźnia stoi bez niego, a pas trzyma wysokość.
+    const { isStill, isOut } = strollOn(e, now, await read($, still), await isForgeBusy($, isWorking))
     const scene = await read($, crew)
     const chronicle = await read($, lore)
     const plan = bandPlan({
@@ -873,11 +886,12 @@ export const register: Register = on => {
       held: scene.bubble,
       cues: scene.cues,
       waiting: (await read($, waiting)) > 0,
+      away: isOut,
       still: isStill,
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,
-      hasClient: (desk || hasClient) && !isOut,
+      hasClient: desk || hasClient,
       // Desktop daje pasowi mało kolumn: z podpisem obok pokój kurczył się do minimum, bez
       // paleniska i z uciętą sztolnią. Podpis idzie nad rysunek, a pokój bierze całą szerokość.
       captionAbove: desk && 'Svg' in table,
@@ -929,16 +943,8 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
-    const isStill = await read($, still)
-    if (!canStroll(e, now, isStill) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || (!isWorking && !now.kowal)) return next(e)
-    const cue = (await read($, crew)).cues.findLast(one => one.key === 'krux' && one.kind !== 'handoff')
-    const props: SpacerProps = {
-      working: isWorking,
-      mood: (await read($, moods)).faces.Krux,
-      cue: cue === undefined ? null : ({ id: cue.until, happy: cue.kind === 'test-pass' || cue.kind === 'build-pass' || cue.kind === 'commit' } satisfies StrollCue),
-      still: isStill,
-      fine: e.surface === DESK_SURFACE,
-    }
+    if (!canStroll(e, now, await read($, still), await isForgeBusy($, isWorking)) || !('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows) return next(e)
+    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
     return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
   })
@@ -949,8 +955,8 @@ export const register: Register = on => {
     const now = await read($, modes)
     const table = $.ui.resolve(e)
     if (!now.tlo || !('Client' in table) || faulted.has('underlay.ts')) return next(e)
-    const { isStill, isOut } = strollOn(e, now, await read($, still))
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) && !isOut ? FOOT_WITH_BAND : FOOT_BARE
+    const { isStill } = strollOn(e, now, await read($, still), await isForgeBusy($, e.props.isWorking))
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
     const width = Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns)
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     if (height < 1) return next(e)

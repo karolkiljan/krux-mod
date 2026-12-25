@@ -96,7 +96,7 @@ export function userLine(mode: KruxMode, on: boolean): string {
     case 'kowal':
       return on ? 'Kowal zostaje nad promptem także w spoczynku.' : 'Kowal schodzi znad promptu, gdy Claude kończy robotę.'
     case 'spacer':
-      return on ? 'Spacer włączony: Krux chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie.' : 'Spacer wyłączony: Krux wraca do kuźni.'
+      return on ? 'Spacer włączony: w spoczynku Krux chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie.' : 'Spacer wyłączony: Krux zostaje w kuźni.'
     case 'tlo':
       return on ? 'Tło włączone: kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie.' : 'Tło wyłączone: wraca zwykły wygląd.'
     case 'dzwiek':
@@ -115,7 +115,7 @@ export const HELP = [
   '/krux on | off — persona i cały wygląd',
   '/krux animacje [on|off] — kowal nad promptem',
   '/krux kowal [on|off] — kowal także w spoczynku',
-  '/krux spacer [on|off] — Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
+  '/krux spacer [on|off] — w spoczynku Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
   '/krux tlo [on|off] — kopalnia za rozmową (Desktop i terminal na pełnym ekranie)',
   '/krux dzwiek [on|off] — dźwięk kuźni razem z tłem (Desktop)',
   '/krux czat [on|off] — rozmowa jak w komunikatorze (terminal)',
@@ -201,6 +201,11 @@ export function restVerb(turnStrikes: number, seed: number, hearth = false): str
   if (turnStrikes === 0) return pick(['Krux tylko gadać', 'Krux czekać na robotę'], seed)
   if (turnStrikes <= 20) return pick([hearth ? 'Krux odpoczywać przy ogniu' : 'Krux odpoczywać w kuźni', 'Krux łapać oddech', 'Krux mieć fajrant'], seed)
   return pick(['Krux odsapnąć po szychcie', 'Krux skończyć ciężką szychtę', 'Krux mieć zasłużony fajrant'], seed)
+}
+
+// Podpis pustej kuźni, gdy Krux chodzi po rozmowie (tryb `spacer`).
+export function strollVerb(seed: number): string {
+  return pick(['Krux pójść na spacer', 'Krux prostować nogi', 'Krux wyjść na powietrze'], seed)
 }
 
 function basename(path: unknown): string {

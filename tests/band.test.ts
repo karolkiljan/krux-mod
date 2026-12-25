@@ -77,6 +77,22 @@ test('between tools Krux thinks and writes where he stands, and only a long phas
   expect(crew.members[0]).toMatchObject({ scene: 'think', startedAt: 10_500 })
 })
 
+test('while Krux is out for a stroll the forge keeps its size, only without him', () => {
+  for (const [columns, rows] of [[75, 7], [90, 8], [150, 7], [90, 4], [40, 7]] as const) {
+    const rest = { ...AT_WORK, working: false, activity: null, columns, rows }
+    const [home, away] = [bandPlan(rest), bandPlan({ ...rest, away: true })]
+    const size = (plan: typeof home) => [plan.rule, plan.above, plan.stage?.width, plan.stage?.height]
+    expect([columns, rows, ...size(away)]).toEqual([columns, rows, ...size(home)])
+    if (columns > 40) {
+      expect(home.stage!.props.orcs.map(orc => orc.key)).toEqual(['krux'])
+      expect(away.stage!.props).toMatchObject({ orcs: [], rest: true, bubble: null })
+    }
+    // O odpoczynku w kuźni i przy ogniu mówiłby wtedy nieprawdę.
+    expect(away.verb).not.toMatch(/kuźni|ogni/u)
+    expect(away.verb.length).toBeLessThanOrEqual(CAPTION_COLUMNS)
+  }
+})
+
 test('the caption names the work, the bubble sits over its speaker', async () => {
   const plan = bandPlan(AT_WORK)
   expect(plan.verb).toBe('Krux czytać runy')

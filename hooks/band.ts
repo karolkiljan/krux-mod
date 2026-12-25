@@ -7,7 +7,7 @@ import type { ForgeOrc, ForgeProps } from './forge'
 import { bubbleFor } from './mood'
 import { ANNEX_MAX, ANNEX_MIN, ORC_GAP, ORC_WIDTH, bandColumns, canvasColumns, hasHearth, stageOf } from './sprites'
 import { graphemes } from './terminal-text'
-import { restVerb } from './voice'
+import { restVerb, strollVerb } from './voice'
 
 // Podpis z lewej, przerwa 2 kolumny, za nim płótno.
 export const CAPTION_COLUMNS = 28
@@ -40,6 +40,8 @@ export type BandInput = {
   cues?: readonly KruxCue[]
   // Krux czeka na `Agent` z pierwszego planu.
   waiting: boolean
+  // Krux chodzi po rozmowie (tryb `spacer`): kuźnia zostaje w tym samym rozmiarze, tylko bez niego.
+  away?: boolean
   // Ograniczony ruch w ustawieniach.
   still: boolean
   now: number
@@ -107,7 +109,7 @@ export function bandPlan(input: BandInput): BandPlan {
   const isBusy = !lounging && input.activity?.scene !== 'wait'
   const orcs: ForgeOrc[] = [
     // W spoczynku Krux czuwa przy palenisku; kumple odpoczywają w kwaterach.
-    { key: 'krux', face: 'Krux', scene: lounging ? 'lounge' : working ? stageOf(input.activity?.station ?? input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(isBusy && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) },
+    ...(input.away === true ? [] : [{ key: 'krux', face: 'Krux' as const, scene: lounging ? 'lounge' : working ? stageOf(input.activity?.station ?? input.activity?.scene ?? 'hammer') : 'watch', mood: input.moods.faces.Krux, ...(isBusy && input.activity?.startedAt !== undefined ? { workAt: input.activity.startedAt } : {}) }]),
     ...shown.map(member => ({ key: member.agentId, face: member.mate, scene: stageOf(member.scene), mood: member.mate ? input.moods.faces[member.mate] : ('calm' as const), ...(member.startedAt === undefined || member.scene === 'wait' ? {} : { workAt: member.startedAt }) })),
   ]
   // Krok kumpla, którego już nie ma na scenie, nie wisi nad nikim.
@@ -118,7 +120,7 @@ export function bandPlan(input: BandInput): BandPlan {
   const tall = input.hasClient && input.rows >= TALL_ROWS + 1 && room >= canvasColumns(slots, true)
   const height = tall ? TALL_ROWS : input.rows >= LOW_ROWS && fit >= 1 ? LOW_ROWS : 0
   const inCanvas = tall && said !== null && speaker !== undefined
-  const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
+  const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : input.away === true ? strollVerb(input.total) : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
   const spoken = said === null ? '' : said.speaker === 'Krux' ? said.text : `${said.speaker === 'ork' ? 'Ork' : said.speaker}: ${said.text}`
   // Na niskim pasie podpis mówi krok kumpla; myśl Kruxa ustępuje tam celowi roboty.
   const target = !inCanvas && spoken && (said?.kind === 'step' || !input.activity?.target) ? spoken : working ? (input.activity?.target ?? '') : ''
