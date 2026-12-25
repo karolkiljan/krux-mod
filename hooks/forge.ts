@@ -1222,6 +1222,9 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   if (changed || idle !== state.idle || speech !== state.said || state.reduced !== props.still || state.ground !== ground || (state.wakes === true) !== wakes) {
     surface.setState({ frame, actors, idle, ground, said: speech, reduced: props.still, snoozing: idle ? state.snoozing : false, ...(laid ? { laidAt: frame } : state.laidAt === undefined ? {} : { laidAt: state.laidAt }), ...(duet === undefined ? {} : { duet }), ...(duetAt === undefined ? {} : { duetAt }), ...(visit === undefined ? {} : { visit }), visitDue: nextVisit, ...(visitor === undefined ? {} : { visitor }), ...(stroll === undefined ? {} : { stroll }), strollDue: nextStroll, ...(stroller === undefined ? {} : { stroller }), ...(wakes ? { wakes } : {}) })
   }
+  // Na rozmowie Krux staje dopiero, gdy tu go już nie ma, a wie to tylko to płótno.
+  const isKruxIn = actors.krux !== undefined
+  if (props.variant === 'band' && (first || isKruxIn !== (state.actors.krux !== undefined))) surface.post({ isKruxIn })
   if (first) {
     let quietTicks = 0
     let woken = 0

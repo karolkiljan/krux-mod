@@ -1240,6 +1240,51 @@ test('while a background mate still works, Krux waits for him in the forge, take
   expect(await seen()).toEqual({ floats: true, orcs: [] })
 })
 
+// Kuźnia i rozmowa to dwa osobne płótna z osobnymi zegarami, a wyjście z kuźni trwa raz sekundę, raz
+// dwadzieścia. Zegar rozmowy biegnie tu przodem, więc sam nikogo nie wypuści.
+test('one Krux at a time: he shows up on the talk only after the forge has let him go', async ($, on) => {
+  const clock = engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const band = await $.ui.mount({ ...RESTING, requestId: `band-${surface}`, props: { ...BAND.props, isWorking: true }, surface })
+    const talk = await $.ui.mount({ ...STROLL, requestId: `talk-${surface}`, surface })
+    await talk.resize({ columns: 40, rows: 8 })
+    const isOut = async () => (await talk.findAll({ type: 'Box', in: 'spacer' })).some(box => box.props.position === 'absolute')
+    const waits = async () => ((await talk.find({ key: 'spacer' }))!.props.props as { waits: boolean }).waits
+    await band.redraw({ ...BAND.props, isWorking: false })
+    let steps = 0
+    for (; steps < 300 && (await waits()); steps += 1) {
+      await talk.advance(FRAME_MS * (WAY_FRAMES + 4))
+      expect([surface, steps, await isOut()]).toEqual([surface, steps, false])
+      if (surface === 'terminal') await band.advance(FRAME_MS)
+      await clock.advance(FRAME_MS)
+    }
+    expect([surface, steps > 15, steps < 300]).toEqual([surface, true, true])
+    // Droga liczy się od drzwi kuźni, nie od końca tury.
+    await talk.advance(FRAME_MS * (WAY_FRAMES - 8))
+    expect([surface, await isOut()]).toEqual([surface, false])
+    await talk.advance(FRAME_MS * 12)
+    expect([surface, await isOut()]).toEqual([surface, true])
+    // Pas zwinięty albo tak wąski, że zostaje z niego sam tekst, nie trzyma nikogo, choćby Krux stał
+    // przed chwilą przy robocie.
+    for (const gone of [{ isCollapsed: true }, { bodyColumns: 12 }]) {
+      await band.redraw({ ...BAND.props, isWorking: true })
+      if (surface === 'terminal') await band.advance(FRAME_MS)
+      await clock.advance(FRAME_MS)
+      await talk.redraw()
+      await talk.advance(FRAME_MS * (WAY_FRAMES + 4))
+      expect([surface, gone, await isOut()]).toEqual([surface, gone, false])
+      await band.redraw({ ...BAND.props, isWorking: false, ...gone })
+      await clock.advance(1)
+      await talk.advance(FRAME_MS * (WAY_FRAMES + 4))
+      expect([surface, gone, await isOut()]).toEqual([surface, gone, true])
+    }
+    await band.unmount()
+    await talk.unmount()
+  }
+})
+
 test('the strolling orc climbs out, hops when clicked and hides after the third poke', async ($, on) => {
   engine(on, new Map())
   await start($)
@@ -1322,7 +1367,7 @@ test('with reduced motion there is no stroll: Krux stays in the forge', async ($
 })
 
 test('when only the system asks for less motion, Krux goes back to the forge and strolls again once it stops', async ($, on) => {
-  engine(on, new Map())
+  const clock = engine(on, new Map())
   await start($)
   await command($, 'spacer on')
   const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
@@ -1335,12 +1380,15 @@ test('when only the system asks for less motion, Krux goes back to the forge and
     return !/spacer|nogi|powietrze/u.test(caption)
   }
   expect(await isHome('terminal')).toBe(false)
+  await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+  const isOut = async () => (await talk.findAll({ type: 'Text', in: 'spacer' })).length > 0
+  expect(await isOut()).toBe(true)
   await talk.setMotionReduced(true)
   await talk.advance(FRAME_MS * 12)
   expect(await isHome('terminal')).toBe(true)
   // Druga powierzchnia tej samej sesji ma własny system.
   expect(await isHome('desktop')).toBe(false)
-  expect(await talk.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
+  expect(await isOut()).toBe(false)
   // Bez spaceru nikt nie odwoła meldunku, więc pas go nie słucha: o ruch pyta sama kuźnia.
   const bandIsStill = async () => {
     const ui = await $.ui.mount({ ...RESTING, surface: 'terminal' })
@@ -1353,9 +1401,24 @@ test('when only the system asks for less motion, Krux goes back to the forge and
   expect(await bandIsStill()).toBe(false)
   await command($, 'spacer on')
   await talk.setMotionReduced(false)
+  expect(await isHome('terminal')).toBe(false)
+  await clock.advance(1)
+  await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+  expect(await isOut()).toBe(true)
+  // Krux zniknął z rozmowy w pół kroku, a kuźnia trzyma go jeszcze, gdy ruch znów wolno: nie mignie w
+  // starym miejscu i nie staje tam skokiem, tylko idzie od nowa.
+  await talk.setMotionReduced(true)
+  await talk.advance(FRAME_MS)
+  expect(await isHome('terminal')).toBe(true)
+  await talk.setMotionReduced(false)
+  expect(await isOut()).toBe(false)
   await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
   expect(await isHome('terminal')).toBe(false)
-  expect((await talk.findAll({ type: 'Text', in: 'spacer' })).length).toBeGreaterThan(0)
+  await clock.advance(1)
+  await talk.advance(FRAME_MS)
+  expect(await isOut()).toBe(false)
+  await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+  expect(await isOut()).toBe(true)
 })
 
 test('reduced motion keeps the smith still', async ($, on) => {
