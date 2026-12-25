@@ -6,8 +6,9 @@
 import { NAMELESS_APRON } from './apron'
 import type { Face } from './apron'
 import { headOf } from './fidget'
-import { CELL_H, enlarge, overlay } from './octant'
+import { CELL_H, overlay } from './octant'
 import { ROSTER } from './roster'
+import { fineProps } from './tiles'
 import { H, W, pad } from './stage'
 import type { Frame } from './stage'
 
@@ -97,7 +98,7 @@ export function fineFrame(rows: Frame, face: Face = 'Krux'): string[] | null {
   // Z dawnej klatki zostaje wszystko, czego nie rysuje drobny ork: narzędzia, meble, wyciągnięta ręka.
   const apron = face === 'Krux' ? 'b' : face === null ? NAMELESS_APRON : ROSTER[face].apron
   const rest = grid.map((row, cy) => [...row].map((cell, cx) => (own(cx, cy) ? '.' : cell === 'b' ? apron : cell)).join(''))
-  const props = [...Array.from({ length: LIFT }, () => ''), ...enlarge(rest).map(row => '.'.repeat(FINE_LEFT) + row)]
+  const props = fineProps(rest, LIFT).map(row => '.'.repeat(FINE_LEFT) + row)
   const empty = Array.from({ length: FINE_H }, () => '.'.repeat(FINE_W))
   const left = FINE_LEFT + x * 2 - 4
   if (!upright) {
