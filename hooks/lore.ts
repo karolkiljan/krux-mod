@@ -12,8 +12,8 @@ export const EMPTY_LORE: KruxLore = { testFails: 0, buildFails: 0 }
 // Podsumowanie ESLinta i stylelinta „✖ 3 problems (0 errors, 3 warnings)” stoi też
 // przy samych ostrzeżeniach i kodzie 0: to nie padłe budowanie. Chyba że lint odmawia
 // przez limit ostrzeżeń (`--max-warnings 0`): ESLint „too many warnings”, stylelint
-// „Max warnings exceeded”; kod 1 zjada wtedy `| tail`.
-const BUILD_ERROR = /(?<![\p{L}\d])error(?:\[\w+\]|:|\s+TS\d+)|✖\s+[1-9](?!\d*\s+problems?\s+\(0\s+errors?)|too many warnings|max warnings exceeded/iu
+// „Max warnings exceeded”; kod 1 zjada wtedy `| tail`. RuboCop liczy wykroczenia i mówi, ile z nich poprawił.
+const BUILD_ERROR = /(?<![\p{L}\d])error(?:\[\w+\]|:|\s+TS\d+)|✖\s+[1-9](?!\d*\s+problems?\s+\(0\s+errors?)|too many warnings|max warnings exceeded|(?<!\d)([1-9]\d*) offenses? detected(?!, \1 offenses? corrected)/iu
 
 export type Recorded = {
   lore: KruxLore

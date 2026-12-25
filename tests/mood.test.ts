@@ -104,6 +104,12 @@ test('tests and builds in a loop or a condition turn red by the output and never
   }
   const build = 'for p in a b; do npx tsc -p $p; done'
   expect([seen(build, ''), seen(build, '', true), seen(build, 'a.ts(1,1): error TS2304: x')]).toEqual([null, null, 'build-fail'])
+  // Commita w `if` mogło nie być, a kod wyjścia i tak jest zerem.
+  expect(seen('if git diff --cached --quiet; then echo nic; else git commit -m x; fi', 'nic')).toBe(null)
+  // RuboCop za filtrem: kod zjada `tail`, ale wykroczenia widać.
+  const cop = 'bundle exec rubocop | tail -3'
+  expect([seen(cop, '5 files inspected, 2 offenses detected'), seen(cop, '5 files inspected, 12 offenses detected, 2 offenses corrected')]).toEqual(['build-fail', 'build-fail'])
+  expect([seen(cop, '5 files inspected, 2 offenses detected, 2 offenses corrected'), seen(cop, '5 files inspected, no offenses detected')]).toEqual(['build-pass', 'build-pass'])
   // Kontroli składni wierzy się tylko po awarii: jej błędu w uciętym wyjściu nikt by nie poznał.
   expect([seen('node --check a.mjs; echo ok', 'SyntaxError: x'), seen('node --check a.mjs', 'SyntaxError: x', true)]).toEqual([null, 'zawał'])
 })

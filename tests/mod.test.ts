@@ -1285,32 +1285,54 @@ test('one Krux at a time: he shows up on the talk only after the forge has let h
   }
 })
 
-// Płótno Desktopu pamięta stan poza ekranem, więc bez nowego początku kończyłby po ankiecie dawne wyjście.
-test('a survey in the middle of his way out of the forge brings no second Krux on the desktop', async ($, on) => {
+// Płótno Desktopu pamięta stan poza ekranem, więc bez nowego początku Krux kończyłby w kuźni dawne wyjście.
+test('a survey or a cramped window in the middle of his way out of the forge brings no second Krux on the desktop', async ($, on) => {
   const clock = engine(on, new Map())
   await start($)
   await command($, 'spacer on')
-  const band = await $.ui.mount({ ...RESTING, props: { ...BAND.props, isWorking: true }, surface: 'desktop' })
-  const talk = await $.ui.mount({ ...STROLL, surface: 'desktop' })
-  await talk.resize({ columns: 40, rows: 8 })
-  const isIn = async () => String((await band.find({ type: 'Svg' }))?.props.source).includes(PALETTE.g!)
-  const isOut = async () => (await talk.findAll({ type: 'Box', in: 'spacer' })).some(box => box.props.position === 'absolute')
   const rest = { ...BAND.props, isWorking: false }
-  await clock.advance(FRAME_MS * 4)
-  await band.redraw(rest)
-  await clock.advance(FRAME_MS * 4)
-  expect([await isIn(), await isOut()]).toEqual([true, false])
-  await band.redraw({ ...rest, hasSurvey: true })
-  await clock.advance(1)
-  await talk.advance(FRAME_MS * (WAY_FRAMES + 4))
-  expect(await isOut()).toBe(true)
-  await band.redraw(rest)
-  // Tylko do pierwszego obchodu: kumpel, który wtedy wejdzie, ma tę samą skórę.
-  for (let i = 0; i < 40; i += 1) {
-    expect([i, await isIn()]).toEqual([i, false])
-    await clock.advance(FRAME_MS)
+  for (const [id, gone] of [['survey', { hasSurvey: true }], ['cramped', { bodyColumns: 12 }]] as const) {
+    const band = await $.ui.mount({ ...RESTING, requestId: `band-${id}`, props: { ...BAND.props, isWorking: true }, surface: 'desktop' })
+    const talk = await $.ui.mount({ ...STROLL, requestId: `talk-${id}`, surface: 'desktop' })
+    await talk.resize({ columns: 40, rows: 8 })
+    const isIn = async () => String((await band.find({ type: 'Svg' }))?.props.source).includes(PALETTE.g!)
+    const isOut = async () => (await talk.findAll({ type: 'Box', in: 'spacer' })).some(box => box.props.position === 'absolute')
+    await clock.advance(FRAME_MS * 4)
+    await band.redraw(rest)
+    await clock.advance(FRAME_MS * 4)
+    expect([id, await isIn(), await isOut()]).toEqual([id, true, false])
+    await band.redraw({ ...rest, ...gone })
+    await clock.advance(1)
+    await talk.advance(FRAME_MS * (WAY_FRAMES + 4))
+    expect([id, await isOut()]).toEqual([id, true])
+    await band.redraw(rest)
+    // Tylko do pierwszego obchodu: kumpel, który wtedy wejdzie, ma tę samą skórę.
+    for (let i = 0; i < 40; i += 1) {
+      expect([id, i, await isIn()]).toEqual([id, i, false])
+      await clock.advance(FRAME_MS)
+    }
+    expect([id, await isOut()]).toEqual([id, true])
+    await band.unmount()
+    await talk.unmount()
   }
-  expect(await isOut()).toBe(true)
+})
+
+// O pas pyta każda powierzchnia, która pokazuje rozmowę, i każda pod tym samym id. Własne płótno ma tylko Desktop.
+test('the same talk open on a phone, in an editor or in a terminal does not stop the forge on the desktop', async ($, on) => {
+  const clock = engine(on, new Map())
+  await start($)
+  const desk = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.turn.start({ text: 'czytaj', turnId: 't1' })
+  await $.tool.call({ tool: 'Read', file_path: '/repo/src/app.ts' })
+  for (const other of [{ surface: 'mobile' }, { surface: 'vscode' }, { surface: 'terminal', props: { ...BAND.props, isCollapsed: true } }] as const) {
+    await $.ui.mount({ ...BAND, ...other })
+    const frames = new Set<string>()
+    for (let i = 0; i < 12; i += 1) {
+      await clock.advance(FRAME_MS)
+      frames.add(String((await desk.find({ type: 'Svg' }))!.props.source))
+    }
+    expect([other.surface, frames.size > 4]).toEqual([other.surface, true])
+  }
 })
 
 test('the strolling orc climbs out, hops when clicked and hides after the third poke', async ($, on) => {

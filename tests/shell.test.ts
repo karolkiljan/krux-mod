@@ -246,6 +246,10 @@ test('a short sleep waits only in a loop that looks out for something', () => {
     ['for i in 1 2; do ./gotowe.sh && { echo ok; exit 0; }; sleep 2; done', 'wait'],
     ['for a in 1 2; do until ./gotowe.sh; do sleep 2; done; done', 'wait'],
     ['while ! ./gotowe.sh; do sleep 2; done', 'wait'],
+    ['w() { while [ $(date +%H%M) -lt $1 ]; do sleep 5; done; }; w 1955', 'wait'],
+    ['function w { until ./gotowe.sh; do sleep 5; done; }; w', 'wait'],
+    // Zmienna `done` nie zamyka pętli.
+    ['until [ -n "$done" ]; do\n  done=$(gh run view 1 -q .conclusion)\n  sleep 5\ndone', 'wait'],
     // `read` bierze kolejne wiersze listy, więc to ta sama praca z przerwami co `for`.
     ['ls | while IFS= read -r f; do ./x.sh "$f"; sleep 2; done', 'dig'],
     ["while IFS=' ' read -r a b; do ./x.sh $a; sleep 2; done < lista", 'dig'],
@@ -322,9 +326,9 @@ test('arithmetic bit shifts are not heredocs and keep later test commands visibl
   ]) expect([command, shellKind(command)]).toEqual([command, 'test'])
 })
 
-test('a commit counts wherever it stands in the chain, a preview does not', () => {
-  for (const command of ['git commit -m x', 'if git diff --quiet; then git commit -m x; fi', 'git -c user.name="$(git config user.name)" commit -m x', "git commit -F - <<'EOF'\nx --dry-run\nEOF"]) expect([command, isCommitCommand(command)]).toEqual([command, true])
-  for (const command of ['git commit --dry-run', 'echo "git commit"', 'git log', 42, undefined]) expect([command, isCommitCommand(command)]).toEqual([command, false])
+test('a commit counts wherever it stands in the chain, a preview or one that may not have happened does not', () => {
+  for (const command of ['git commit -m x', 'git add -A && git commit -m x && for r in a b; do git push $r; done', 'git -c user.name="$(git config user.name)" commit -m x', "git commit -F - <<'EOF'\nx --dry-run\nEOF"]) expect([command, isCommitCommand(command)]).toEqual([command, true])
+  for (const command of ['git commit --dry-run', 'echo "git commit"', 'git log', 'if git diff --cached --quiet; then echo nic; else git commit -m x; fi', 'c() { git commit -m "$1"; }; c a', 42, undefined]) expect([command, isCommitCommand(command)]).toEqual([command, false])
 })
 
 test('a run left in the background has no result, also inside a group', () => {
@@ -334,7 +338,18 @@ test('a run left in the background has no result, also inside a group', () => {
 
 // Kod pętli, warunku i funkcji nie jest kodem testów, które w nich stoją.
 test('the exit code tells nothing about work inside a loop, a condition or a function', () => {
-  for (const command of ['npm test', 'cd a && CI=1 npm test', '(cd a && npm test)', '{ npm test; echo koniec; }', 'bash -lc "cd a && npm test"', 'npm test 2>&1 | tail -5', 'for i in 1 2; do echo $i; done; npm test', 'if [ -d a ]; then cd a; fi; npm test', 'q() { psql -c "$1"; }; npm test']) expect([command, exitTells(command)]).toEqual([command, true])
+  for (const command of [
+    'npm test', 'cd a && CI=1 npm test', '(cd a && npm test)', '{ npm test; echo koniec; }', 'bash -lc "cd a && npm test"', 'npm test 2>&1 | tail -5', 'time npm test',
+    'for i in 1 2; do echo $i; done; npm test',
+    'if [ -d a ]; then cd a; fi; npm test',
+    'q() { psql -c "$1"; }; npm test',
+    // Koniec pętli i warunku widać też przy nawiasie, klamrze i przekierowaniu.
+    '(for f in a b; do echo $f; done); npm test',
+    '(if [ -d a ]; then cd a; fi) && npm test',
+    'while read -r f; do echo $f; done<lista; npm test',
+    'q() { if [ -d a ]; then cd a; fi }; npm test',
+    'q() { (for f in a b; do echo $f; done) }; npm test',
+  ]) expect([command, exitTells(command)]).toEqual([command, true])
   for (const command of [
     'for i in 1 2 3; do npm test; done',
     'for d in a b; do cd $d; npm test; done',
@@ -345,6 +360,14 @@ test('the exit code tells nothing about work inside a loop, a condition or a fun
     't() { npx vitest run "$1"; }; t a; t b',
     'function t {\n  npx vitest run "$1" | tail -3\n}\nt a',
     '! npm test',
+    'time ! npm test',
+    'time for i in 1 2; do npm test > log 2>&1; done',
+    'time -p if npm test; then echo ok; fi',
+    'for d in a b; do done=$((done+1)); npm test > log 2>&1; done',
+    'if [ -d a ]; then cd a; fi=1; npm test; fi',
+    // Warunek w funkcji pomocniczej nie zjada tego za nią.
+    'q() { if [ -d a ]; then cd a; fi; }; if npm test; then echo ok; fi',
+    'case $1 in a) if [ -d a ]; then cd a; fi;; esac; if npm test; then echo ok; fi',
     'bash -c "for i in 1 2; do npm test; done"',
     'for d in a b; do bash -c "npx tsc -p $d"; done',
     // Z dwóch takich samych robót liczy się ta, o której wiadomo mniej.

@@ -169,7 +169,14 @@ type Chunk = { text: string; body: string; inner: Chunk[][]; background: boolean
 // własną robotę, a sen odmierza w niej odstępy. `while`, `until` i `for` z wyjściem, gdy się doczeka
 // (`&& break`, `exit 0`), na coś czekają. Ucieczka po błędzie (`exit 1`, `|| exit`) to nie czekanie.
 type Loop = 'list' | 'until' | null
-const LOOP = new RegExp(String.raw`^[\s({]*(?:(?:do|then|else)\s+)*(for|while(?:\s+\w+=${VALUE})*\s+read|while|until)(?!\S)`, 'u')
+// Przed pętlą i warunkiem stoi nawias grupy, `do`, `then`, `time` albo nagłówek funkcji.
+const BEFORE = String.raw`^(?:[\s({]|(?:do|then|else|time(?:\s+-p)?)\s|(?:function\s+)?[\w-]+\s*\(\)|function\s+[\w-]+\s)*`
+const LOOP = new RegExp(String.raw`${BEFORE}(for|while(?:\s+\w+=${VALUE})*\s+read|while|until)(?!\S)`, 'u')
+const IF = new RegExp(String.raw`${BEFORE}if(?!\S)`, 'u')
+const NOT = new RegExp(String.raw`${BEFORE}!\s`, 'u')
+// Koniec pętli i warunku. `done=1` to zmienna, a za `done` bywa od razu nawias albo przekierowanie.
+const DONE = /^\s*done(?![^\s()<>])/u
+const FI = /^\s*fi(?![^\s()<>])/u
 const NESTED = '$(…)'
 const QUOTED = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/gu
 
@@ -202,12 +209,12 @@ function scan(source: string, from = 0, closer = ''): { chunks: Chunk[]; end: nu
     if (word !== undefined) loops.push({ from: chunks.length, loop: /^for$|read$/u.test(word) ? 'list' : 'until' })
     if (/^(?:break(?: \d+)?|(?:exit|return) 0)$/u.test(program) || (/^(?:exit|return)$/u.test(program) && chunks.at(-1)?.join !== '||')) for (const one of loops) one.loop = 'until'
     if (/^\s*(?:function\s+[\w-]+\s*(?:\(\)\s*)?|[\w-]+\s*\(\)\s*)?\{(?!\S)/u.test(line)) braces.push(!/^\s*\{/u.test(line))
-    else if (/^\s*\}/u.test(line)) braces.pop()
-    if (/^[\s({]*(?:(?:do|then|else)\s+)*if(?!\S)/u.test(line)) conditions += 1
-    const isGuarded = loops.length > 0 || conditions > 0 || braces.includes(true) || /^[\s({]*!\s/u.test(line)
-    if (/^\s*fi(?!\S)/u.test(line)) conditions -= 1
+    else if (/^\s*(?:(?:fi|done)[\s)]*)?\}/u.test(line)) braces.pop()
+    if (IF.test(line)) conditions += 1
+    const isGuarded = loops.length > 0 || conditions > 0 || braces.includes(true) || NOT.test(line)
+    if (FI.test(line)) conditions = Math.max(0, conditions - 1)
     chunks.push({ text: program, body, inner, background, loop: loops.at(-1)?.loop ?? null, join, isGuarded })
-    const ended = /^\s*done(?!\S)/u.test(line) ? loops.pop() : undefined
+    const ended = DONE.test(line) ? loops.pop() : undefined
     if (ended?.loop === 'until') for (let k = ended.from; k < chunks.length; k += 1) chunks[k]!.loop = 'until'
     text = body = ''
     inner = []
@@ -458,15 +465,16 @@ export function exitTells(command: unknown): boolean {
   return parts.every(part => part.kind !== kind || !part.isGuarded)
 }
 
-// Scena pieczęci obejmuje też push, tag i PR. Kronika liczy wyłącznie commit,
-// a próbny przebieg nie zapisuje commita; tekst wiadomości może zawierać nazwę flagi.
+// Scena pieczęci obejmuje też push, tag i PR. Kronika liczy wyłącznie commit, który na pewno był: próbny
+// przebieg go nie zapisuje, a w `if`, w pętli i w funkcji mogło do niego nie dojść. Tekst wiadomości może
+// zawierać nazwę flagi.
 // Najkrótsze jednoznaczne prefiksy: `--d` koliduje z date, `--s` ze signoff/status/squash,
 // `--p` z patch/pathspec, a `--po` z post-rewrite. Formaty statusu też oznaczają próbę.
 const COMMIT_PREVIEWS = [['dry-run', 2], ['short', 2], ['porcelain', 3], ['long', 1]] as const
 
 export function isCommitCommand(command: unknown): boolean {
-  return chunksOf(command).some(({ text }) => {
-    if (!/^git commit(?:\s|$)/u.test(text)) return false
+  return chunksOf(command).some(({ text, isGuarded }) => {
+    if (isGuarded || !/^git commit(?:\s|$)/u.test(text)) return false
     const args = wordsOf(text).slice(2).map(bare)
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i]!
