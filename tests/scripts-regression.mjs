@@ -299,18 +299,25 @@ test('a canvas fault marks only the module that failed, and each place reads its
   context.on = (event, ...args) => { hooks.set(event, args.at(-1)); return { catch() {} } }
   vm.runInContext('register(on)', context)
   const logs = []
-  const fault = module => hooks.get('ui.fault')({ ui: { log: (text, options) => logs.push([text, options?.to]) } }, { module, phase: 'load', reason: 'boom' }, async () => ({}))
+  let redraws = 0
+  const fault = module => hooks.get('ui.fault')({ ui: { log: (text, options) => logs.push([text, options?.to]), invalidate: () => { redraws += 1 } } }, { module, phase: 'load', reason: 'boom' }, async () => ({}))
   assert.deepEqual(await fault('hooks/mine.ts'), {})
   assert.deepEqual(Array.from(vm.runInContext('[...faulted]', context)), ['mine.ts'])
   await fault('hooks/forge.ts')
   assert.deepEqual(Array.from(vm.runInContext('[...faulted]', context)), ['mine.ts', 'forge.ts'])
   assert.deepEqual(logs[0], ['płótno hooks/mine.ts (load): boom', 'debug'])
+  // Silnik rysuje od nowa tylko miejsce awarii. Po szybie i spacerze Krux zmienia miejsce, więc rysuje się wszystko.
+  assert.equal(redraws, 0)
+  await fault('hooks/shaft.ts')
+  assert.equal(redraws, 1)
+  await fault('hooks/spacer.ts')
+  assert.equal(redraws, 2)
   // Pas i panel `/krux` rysuje forge.ts, panel Kopalni mine.ts, kopalnię pod terminalem
-  // underlay.ts, spacer spacer.ts; każde miejsce sprawdza swój plik.
+  // underlay.ts, szyb shaft.ts, spacer spacer.ts; każde miejsce sprawdza swój plik.
   const source = read('hooks/register.ts')
   const uses = [...source.matchAll(/module: '\.\/(\w+\.ts)'/gu)].map(match => match[1]).filter(module => module !== 'kopalnia.ts').sort()
   const guards = [...source.matchAll(/faulted\.has\('(\w+\.ts)'\)/gu)].map(match => match[1]).sort()
-  assert.deepEqual(uses, ['forge.ts', 'forge.ts', 'mine.ts', 'spacer.ts', 'underlay.ts'])
+  assert.deepEqual(uses, ['forge.ts', 'forge.ts', 'mine.ts', 'shaft.ts', 'spacer.ts', 'underlay.ts'])
   assert.deepEqual(guards, uses)
 })
 

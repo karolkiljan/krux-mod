@@ -3,6 +3,7 @@
 // spodem (`surface.beneath`): linijki to półki, po których Krux chodzi, a jego ciało staje tylko tam,
 // gdzie tekstu nie ma. Gdy tekst zabierze mu miejsce, przeskakuje w wolne albo chowa się za linijkę.
 // Zna same kształty, treści wiadomości nie widzi. Przy robocie płótna nie ma: Krux stoi w kuźni.
+// Gdy Krux chodzi po szybie (`shaft.ts`), płótno jest puste i mówi tylko, czy system ogranicza ruch.
 // Płótno rysuje powierzchnia, bez `$`.
 
 import type { Beneath, ClientModule, ClientSurface, RenderElement } from 'claude-code'
@@ -15,7 +16,7 @@ export type SpacerProps = {
   outing: number
   // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo półbloki mają tam przerwy.
   fine: boolean
-  // Krux jest jeszcze w kuźni: dwóch naraz nie ma, więc na rozmowie go nie widać.
+  // Krux jest jeszcze w kuźni albo chodzi po szybie (`shaft.ts`): dwóch naraz nie ma, więc tu go nie widać.
   waits: boolean
 }
 
@@ -35,7 +36,7 @@ const POKES = 3
 // Tyle klatek idzie z drzwi kuźni na rozmowę.
 export const WAY_FRAMES = 30
 // Klatki dwóch wyjść nie zachodzą na siebie, więc los (`chance`) za każdym razem jest inny.
-const OUTING_FRAMES = 100_000
+export const OUTING_FRAMES = 100_000
 const SULK_FRAMES = 100
 
 export type Spot = { x: number; y: number }
@@ -117,7 +118,7 @@ function ledgeAt(world: World, { x, y }: Spot): Ledge | undefined {
 }
 
 // Los z klatki: ta sama klatka daje ten sam wybór, więc test powtarza spacer.
-function chance(beat: number, salt: number): number {
+export function chance(beat: number, salt: number): number {
   const n = Math.sin(beat * 12.9898 + salt * 78.233) * 43758.5453
   return n - Math.floor(n)
 }
@@ -151,7 +152,7 @@ function isOpenLeap(world: World, act: Act): boolean {
   return true
 }
 
-function facing(from: number, to: number): Walker['look'] {
+export function facing(from: number, to: number): Walker['look'] {
   return to < from ? 'left' : to > from ? 'right' : 'mid'
 }
 
@@ -226,7 +227,7 @@ function decide(me: Walker, world: World, beat: number): Partial<Walker> {
   return { look: 'mid', act: { kind: 'sit', until: beat + 40 + Math.floor(chance(beat, 7) * 60) } }
 }
 
-const SITTING = ['.gggg.', 'grggrg', '.tggt.', 'gbbbbg', 'GGbbGG'] as const
+const SITTING = ['gbbbbg', 'GGbbGG'] as const
 
 export type Pose = { rows: readonly string[]; x: number; y: number }
 
@@ -235,7 +236,8 @@ export function poseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
   const { act } = me
   if (act.kind === 'hide') return null
   const age = 'at' in act ? beat - act.at : 0
-  let rows: readonly string[] = act.kind === 'sit' || act.kind === 'nap' ? SITTING : walkerRows(act.kind === 'walk' ? me.x : 0, 'Krux', me.look)
+  let rows: readonly string[] = walkerRows(act.kind === 'walk' ? me.x : 0, 'Krux', me.look)
+  if (act.kind === 'sit' || act.kind === 'nap') rows = [...rows.slice(0, 3), ...SITTING]
   const eyes = act.kind === 'nap' ? 'G' : mood === 'proud' ? 'y' : 'r'
   if (eyes !== 'r') rows = rows.map((row, i) => (i === 1 ? row.replaceAll('r', eyes) : row))
   const y = act.kind === 'hop' ? me.y - ([0, 2, 3, 3, 2, 0][age] ?? 0) : me.y

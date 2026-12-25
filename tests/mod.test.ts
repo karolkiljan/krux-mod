@@ -1,11 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { Engine, TestBody } from 'claude-code/testing'
+import type { Engine, Mounted, TestBody } from 'claude-code/testing'
 import type { AgentStatus, CommandSpec, PluginState, TurnStepChunk, TurnStepResult } from 'claude-code'
 
 import type { KruxCrew, KruxLore } from '../types'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
 import type { StageScene } from '../hooks/sprites'
 import type { ForgeProps } from '../hooks/forge'
+import type { ShaftProps } from '../hooks/shaft'
 import { EVENT_HOLD_MS } from '../hooks/mood'
 import { WAY_FRAMES } from '../hooks/spacer'
 import { COMPACT_NOTE, MODES } from '../hooks/voice'
@@ -2049,6 +2050,156 @@ test('the mine lies under the terminal only in the backdrop mode, and leaves the
   // Okno niższe niż samo pole ze stopką: warstwy nie ma.
   const low = await $.ui.mount({ ...UNDER, props: { ...UNDER.props, rows: 7 } })
   expect(await low.find({ type: 'Client' })).toBeUndefined()
+})
+
+// Terminal na pełnym ekranie z trybami `spacer` i `czat`: warstwa pod oknem, jaką podaje silnik.
+const SHAFT = { ...UNDER, viewport: { columns: 120, rows: 40, isFullscreen: true } } as const
+const shaftIn = async (ui: Pick<Mounted, 'findAll'>) => {
+  const box = (await ui.findAll({ type: 'Box' })).find(({ props }) => props.position === 'absolute')
+  const canvas = (await ui.findAll({ type: 'Client' })).find(({ props }) => String(props.module).endsWith('shaft.ts'))
+  return canvas === undefined ? undefined : { left: box!.props.left, top: box!.props.top, key: canvas.key, ...(canvas.props.props as ShaftProps) }
+}
+
+test('with a free lane beside the talk the stroll gets a shaft up to the top of the window', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  const draw = async (site: object = {}) => {
+    const ui = await $.ui.mount({ ...SHAFT, ...site } as never)
+    const found = await shaftIn(ui)
+    const hasMine = (await ui.find({ key: 'underlay' })) !== undefined
+    await ui.unmount()
+    return { found, hasMine }
+  }
+  const nothing = { found: undefined, hasMine: false }
+  expect(await draw()).toEqual(nothing)
+  // Sam spacer nie wystarczy: bez `czat` odpowiedź sięga prawej krawędzi i Krux migałby w tekście.
+  await command($, 'spacer on')
+  expect(await draw()).toEqual(nothing)
+  await command($, 'czat on')
+  // Szósta część rozmowy, nad pasem i polem wpisywania. Póki płótno nie powie, że stoi, Krux czeka.
+  const usual = (await draw()).found!
+  expect(usual).toMatchObject({ left: 100, top: 0, columns: 20, rows: 26, waits: true })
+  await command($, 'spacer off')
+  expect(await draw()).toEqual(nothing)
+  await command($, 'spacer on')
+  // Otwarty panel zabiera prawą stronę okna: szyb stoi przy rozmowie, nie pod panelem.
+  const beside = (await draw({ viewport: { ...SHAFT.viewport, columns: 90 } })).found!
+  expect(beside).toMatchObject({ left: 75, columns: 15 })
+  // Inny rozmiar to inne deski, więc płótno zaczyna od nowa.
+  expect(beside.key).not.toBe(usual.key)
+  // Bardzo duże okno: pas nie robi się pokładem, a dół szybu dalej stoi przy kuźni.
+  expect((await draw({ viewport: { columns: 300, rows: 130, isFullscreen: true }, props: { ...SHAFT.props, columns: 300, rows: 130 } })).found).toMatchObject({ left: 274, columns: 26, top: 26, rows: 90 })
+  // Za wąsko na orka obok drabiny i za nisko na drugi pomost.
+  expect(await draw({ viewport: { ...SHAFT.viewport, columns: 83 } })).toEqual(nothing)
+  expect(await draw({ viewport: { ...SHAFT.viewport, rows: 24 }, props: { ...SHAFT.props, rows: 24 } })).toEqual(nothing)
+  // Bez kuźni w spoczynku pas staje i znika co turę, a pomosty stoją, gdzie stały.
+  await command($, 'kowal off')
+  for (const isWorking of [false, true]) expect((await draw({ props: { ...SHAFT.props, isWorking } })).found).toMatchObject({ key: usual.key, left: 100, top: 0, rows: 26 })
+  await command($, 'kowal on')
+  // Kopalnia i szyb leżą w jednej warstwie, każde pod własnym trybem.
+  await command($, 'tlo on')
+  expect(await draw()).toMatchObject({ found: { left: 100 }, hasMine: true })
+  await command($, 'animacje off')
+  expect(await draw()).toMatchObject({ found: undefined, hasMine: true })
+})
+
+test('one Krux at a time also with the shaft: forge, then ladders, and the bottom of the talk only without them', async ($, on) => {
+  const clock = engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  await command($, 'czat on')
+  const band = await $.ui.mount({ ...RESTING, props: { ...BAND.props, isWorking: true }, surface: 'terminal' })
+  const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  await talk.resize({ columns: 40, rows: 8 })
+  const under = await $.ui.mount(SHAFT)
+  const isOnTalk = async () => (await talk.find({ key: 'spacer' })) !== undefined && (await talk.findAll({ type: 'Box', in: 'spacer' })).some(box => box.props.position === 'absolute')
+  const isInShaft = async () => {
+    const key = (await shaftIn(under))?.key
+    return key !== undefined && (await under.findAll({ type: 'Text', in: key })).some(({ props }) => props.color === PALETTE.g || props.backgroundColor === PALETTE.g)
+  }
+  const isInForge = async () => ((await band.find({ key: 'forge' }))!.props.props as ForgeProps).orcs.length > 0
+  const pass = async (frames: number) => {
+    for (let i = 0; i < frames; i += 1) {
+      for (const ui of [band, talk, under]) await ui.advance(FRAME_MS)
+      await clock.advance(FRAME_MS)
+      expect([i, await isOnTalk(), await isInShaft()]).not.toEqual([i, true, true])
+    }
+  }
+  const work = async (isWorking: boolean) => {
+    await band.redraw({ ...BAND.props, isWorking })
+    await talk.redraw({ ...STROLL.props, isWorking })
+    await under.redraw({ ...SHAFT.props, isWorking })
+  }
+  const where = async () => ({ forge: await isInForge(), talk: await isOnTalk(), shaft: await isInShaft() })
+  await pass(2)
+  expect(await where()).toEqual({ forge: true, talk: false, shaft: false })
+  await work(false)
+  // Zegar szybu biegnie przodem, ale kuźnia jeszcze Kruxa nie wypuściła.
+  await under.advance(FRAME_MS * (WAY_FRAMES + 40))
+  expect(await isInShaft()).toBe(false)
+  await pass(WAY_FRAMES + 260)
+  expect(await where()).toEqual({ forge: false, talk: false, shaft: true })
+  // Robota: z drabin schodzi w tym samym rysunku, zanim kuźnia zdąży powiedzieć, że go ma.
+  await under.redraw({ ...SHAFT.props, isWorking: true })
+  expect(await isInShaft()).toBe(false)
+  await work(true)
+  expect(await where()).toEqual({ forge: true, talk: false, shaft: false })
+  await work(false)
+  await pass(WAY_FRAMES + 260)
+  expect(await where()).toEqual({ forge: false, talk: false, shaft: true })
+  // Szyb znika w trakcie spaceru: Krux idzie na dół rozmowy, a nie na oba miejsca.
+  await command($, 'czat off')
+  expect(await shaftIn(under)).toBeUndefined()
+  await pass(2)
+  expect(await isOnTalk()).toBe(false)
+  await pass(WAY_FRAMES + 12)
+  expect(await isOnTalk()).toBe(true)
+  // I z powrotem: dopiero gdy szyb powie, że stoi, dół rozmowy pustoszeje.
+  await command($, 'czat on')
+  await pass(2)
+  expect([await isOnTalk(), await isInShaft()]).toEqual([false, false])
+  await pass(WAY_FRAMES + 12)
+  expect([await isOnTalk(), await isInShaft()]).toEqual([false, true])
+})
+
+test('where the engine draws no layer under the window, Krux strolls along the bottom of the talk', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  await command($, 'czat on')
+  // Silnik nie rysuje warstwy (stary terminal, dialog przy starcie): nikt nie zgłasza szybu.
+  const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+  await talk.resize({ columns: 40, rows: 8 })
+  await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+  expect((await talk.findAll({ type: 'Text', in: 'spacer' })).length).toBeGreaterThan(0)
+})
+
+test('a layer the engine took away without a word costs Krux at most one turn', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  await command($, 'czat on')
+  const under = await $.ui.mount(SHAFT)
+  const isOnTalk = async () => {
+    const talk = await $.ui.mount({ ...STROLL, surface: 'terminal' })
+    await talk.resize({ columns: 40, rows: 8 })
+    await talk.advance(FRAME_MS * (WAY_FRAMES + 14))
+    const isSeen = (await talk.findAll({ type: 'Text', in: 'spacer' })).length > 0
+    await talk.unmount()
+    return isSeen
+  }
+  const turn = async (turnId: string) => {
+    await $.turn.start({ text: 'kuj', turnId })
+    await $.turn.complete({ answer: 'jest', durationMs: 10, isAborted: false, turnId, reason: 'answer' })
+  }
+  expect(await isOnTalk()).toBe(false)
+  // Tura mija, a szyb stoi i mówi to jeszcze raz.
+  await turn('t1')
+  await under.redraw(SHAFT.props)
+  expect(await isOnTalk()).toBe(false)
+  await under.unmount()
+  await turn('t2')
+  expect(await isOnTalk()).toBe(true)
 })
 
 test('the turn line, the empty prompt and the logo speak orkish and keep the engine’s facts', async ($, on) => {

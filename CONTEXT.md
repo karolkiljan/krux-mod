@@ -113,8 +113,12 @@ Scena w trakcie roboty, gdy Claude czeka na znak: `sleep`, pętla ze `sleep`, ko
 _Avoid_: drzemka, czuwanie
 
 **Spacer**:
-Krux poza kuźnią, na dole rozmowy, tryb `spacer`; tylko w spoczynku. Kuźnia stoi wtedy bez niego.
+Krux poza kuźnią, na dole rozmowy albo w szybie, tryb `spacer`; tylko w spoczynku. Kuźnia stoi wtedy bez niego.
 _Avoid_: obchód (to kumpel w kuźni)
+
+**Szyb**:
+Pomosty i drabiny przy prawej krawędzi rozmowy, od pasa po górę okna; tylko w terminalu, z trybami `spacer` i `czat`.
+_Avoid_: sztolnia (to otwór w chodniku), kopalnia
 
 **Scenka**:
 Zabawa dwóch orków na podłodze: szermierka, podanie stali, piątka, kłótnia albo kufle.
