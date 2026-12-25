@@ -1,24 +1,22 @@
-// Spacer (tryb `spacer`): Krux wychodzi z kuźni i chodzi po dole rozmowy. Płótno pływa nad tekstem
-// (`Client` w `BesidePrompt`), a silnik podaje mu prostokąty wszystkiego, co leży pod spodem
-// (`surface.beneath`): linijki to półki, po których Krux chodzi, a jego ciało staje tylko tam, gdzie
-// tekstu nie ma. Gdy tekst zabierze mu miejsce, przeskakuje w wolne albo chowa się za linijkę.
-// Zna same kształty, treści wiadomości nie widzi. Płótno rysuje powierzchnia, bez `$`.
+// Spacer (tryb `spacer`): w spoczynku Krux wychodzi z kuźni i chodzi po dole rozmowy. Płótno pływa
+// nad tekstem (`Client` w `BesidePrompt`), a silnik podaje mu prostokąty wszystkiego, co leży pod
+// spodem (`surface.beneath`): linijki to półki, po których Krux chodzi, a jego ciało staje tylko tam,
+// gdzie tekstu nie ma. Gdy tekst zabierze mu miejsce, przeskakuje w wolne albo chowa się za linijkę.
+// Zna same kształty, treści wiadomości nie widzi. Przy robocie płótna nie ma: Krux stoi w kuźni.
+// Płótno rysuje powierzchnia, bez `$`.
 
 import type { Beneath, ClientModule, ClientSurface, RenderElement } from 'claude-code'
 import type { KruxMood } from '../types'
 import { FRAME_MS, PALETTE, runsOf, walkerRows } from './sprites'
-import { calmed } from './stage'
-
-// Jedna reakcja: rosnący numer i czy było się z czego cieszyć. `null` przed pierwszą.
-export type StrollCue = { id: number; happy: boolean } | null
 
 export type SpacerProps = {
-  working: boolean
   mood: KruxMood
-  cue: StrollCue
-  still: boolean
+  // Które to wyjście: każde zaczyna się w innym miejscu i idzie inną drogą.
+  outing: number
   // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo półbloki mają tam przerwy.
   fine: boolean
+  // Krux jest jeszcze w kuźni: dwóch naraz nie ma, więc na rozmowie go nie widać.
+  waits: boolean
 }
 
 // Mniejsze płótno nie mieści orka z zapasem na skok.
@@ -33,9 +31,11 @@ const RIDE = 8
 const NAP_AFTER = 200
 const NAP_FRAMES = 260
 const HOP_FRAMES = 6
-const CHEER_FRAMES = 2 * HOP_FRAMES
-const STOMP_FRAMES = 8
 const POKES = 3
+// Tyle klatek idzie z drzwi kuźni na rozmowę.
+export const WAY_FRAMES = 30
+// Klatki dwóch wyjść nie zachodzą na siebie, więc los (`chance`) za każdym razem jest inny.
+const OUTING_FRAMES = 100_000
 const SULK_FRAMES = 100
 
 export type Spot = { x: number; y: number }
@@ -51,21 +51,16 @@ type Act =
   | { kind: 'walk'; to: number }
   | { kind: 'leap'; at: number; from: Spot; to: Spot; length: number }
   | { kind: 'hop'; at: number }
-  | { kind: 'cheer'; at: number }
-  | { kind: 'stomp'; at: number }
 
 export type Walker = Spot & {
   act: Act
   look: 'left' | 'right' | 'mid'
-  // Ostatnia klatka z robotą: od niej liczy się cisza do drzemki.
+  // Klatka wyjścia na rozmowę albo ostatniego kliknięcia: od niej liczy się cisza do drzemki.
   awake: number
-  cue: number
   pokes: number
   // Kliknięcie czeka na najbliższą klatkę.
   poked: boolean
 }
-
-export type Input = Pick<SpacerProps, 'working' | 'cue'>
 
 // Pusty górny albo dolny wiersz ramki odpowiedzi silnik zgłasza jako pomalowany przez całe płótno, a
 // Krux stałby na nim w powietrzu. Poznać go po pasku prawej krawędzi ramki, z którym styka się z jednej
@@ -161,19 +156,17 @@ function facing(from: number, to: number): Walker['look'] {
 }
 
 export function firstWalker(beat: number): Walker {
-  return { x: 0, y: 0, act: { kind: 'hide', until: beat }, look: 'mid', awake: beat, cue: 0, pokes: 0, poked: false }
+  return { x: 0, y: 0, act: { kind: 'hide', until: beat + WAY_FRAMES }, look: 'mid', awake: beat + WAY_FRAMES, pokes: 0, poked: false }
 }
 
 // Jedna klatka życia. Ten sam obiekt z powrotem znaczy: nic się nie zmieniło, nie rysuj.
-export function stepWalker(given: Walker, world: World, input: Input, beat: number): Walker {
-  let me = input.working ? { ...given, awake: beat } : given
+export function stepWalker(me: Walker, world: World, beat: number): Walker {
   const { act } = me
   if (act.kind === 'hide') {
-    if (me.poked) me = { ...me, poked: false }
-    if (beat < act.until || world.ledges.length === 0) return same(given, me)
+    if (beat < act.until || world.ledges.length === 0) return me.poked ? { ...me, poked: false } : me
     // Wychodzi najniżej, jak się da, w losowym miejscu: tam najmniej przeszkadza.
     const low = world.ledges.reduce((best, ledge) => (ledge.y > best.y || (ledge.y === best.y && ledge.to - ledge.from > best.to - best.from) ? ledge : best))
-    return { ...me, x: low.from + Math.floor(chance(beat, 1) * (low.to - low.from + 1)), y: low.y, look: 'mid', pokes: 0, cue: input.cue?.id ?? me.cue, act: { kind: 'rise', at: beat } }
+    return { ...me, x: low.from + Math.floor(chance(beat, 1) * (low.to - low.from + 1)), y: low.y, look: 'mid', pokes: 0, poked: false, act: { kind: 'rise', at: beat } }
   }
   if (act.kind === 'sink') return beat - act.at < BODY / 2 ? { ...me } : { ...me, act: { kind: 'hide', until: beat + (me.pokes >= POKES ? SULK_FRAMES : 6) } }
   if (act.kind === 'leap') {
@@ -185,27 +178,16 @@ export function stepWalker(given: Walker, world: World, input: Input, beat: numb
   if (act.kind === 'rise') return beat - act.at < BODY ? { ...me } : { ...me, act: { kind: 'stand', until: beat + 6 } }
   if (me.poked) {
     const pokes = me.pokes + 1
-    return { ...me, poked: false, pokes, look: 'mid', act: pokes >= POKES ? { kind: 'sink', at: beat } : { kind: 'hop', at: beat } }
+    return { ...me, poked: false, pokes, awake: beat, look: 'mid', act: pokes >= POKES ? { kind: 'sink', at: beat } : { kind: 'hop', at: beat } }
   }
-  if (input.cue !== null && input.cue.id !== me.cue) return { ...me, cue: input.cue.id, look: 'mid', act: { kind: input.cue.happy ? 'cheer' : 'stomp', at: beat } }
   if (act.kind === 'walk') {
     if (me.x === act.to) return { ...me, act: { kind: 'stand', until: beat + 4 + Math.floor(chance(beat, 2) * 10) } }
     const x = me.x + Math.sign(act.to - me.x)
     // Koniec półki przyszedł bliżej, niż był na początku marszu.
     return ledgeAt(world, { x, y: me.y }) === undefined ? { ...me, act: { kind: 'stand', until: beat + 6 } } : { ...me, x, look: facing(me.x, act.to) }
   }
-  if (act.kind === 'hop' || act.kind === 'cheer' || act.kind === 'stomp') {
-    const length = act.kind === 'hop' ? HOP_FRAMES : act.kind === 'cheer' ? CHEER_FRAMES : STOMP_FRAMES
-    return beat - act.at < length ? { ...me } : { ...me, act: { kind: 'stand', until: beat + 6 } }
-  }
-  // Robota budzi z drzemki.
-  if (beat < act.until && !(act.kind === 'nap' && input.working)) return same(given, me)
-  return { ...me, ...decide(me, world, input, beat) }
-}
-
-// Sama liczba czuwania nie zmienia rysunku, ale musi zostać zapisana, zanim cisza się zacznie.
-function same(given: Walker, me: Walker): Walker {
-  return me.awake - given.awake < 20 && me.poked === given.poked ? given : me
+  if (act.kind === 'hop') return beat - act.at < HOP_FRAMES ? { ...me } : { ...me, act: { kind: 'stand', until: beat + 6 } }
+  return beat < act.until ? me : { ...me, ...decide(me, world, beat) }
 }
 
 function rescue(me: Walker, world: World, beat: number): Partial<Walker> {
@@ -222,10 +204,9 @@ function rescue(me: Walker, world: World, beat: number): Partial<Walker> {
   return { look: facing(me.x, to.x), act: leap(me, to, beat) }
 }
 
-function decide(me: Walker, world: World, input: Input, beat: number): Partial<Walker> {
-  const quiet = beat - me.awake
+function decide(me: Walker, world: World, beat: number): Partial<Walker> {
   // W ciszy drzemie, a między drzemkami robi jeden mały ruch.
-  if (!input.working && quiet > NAP_AFTER && me.act.kind !== 'nap') return { look: 'mid', act: { kind: 'nap', until: beat + NAP_FRAMES } }
+  if (beat - me.awake > NAP_AFTER && me.act.kind !== 'nap') return { look: 'mid', act: { kind: 'nap', until: beat + NAP_FRAMES } }
   const here = ledgeAt(world, me)!
   const roll = chance(beat, 3)
   if (roll < 0.45) {
@@ -242,8 +223,7 @@ function decide(me: Walker, world: World, input: Input, beat: number): Partial<W
     const to = nearest(here, me.x + Math.round((chance(beat, 6) - 0.5) * 48))
     if (to !== me.x) return { act: { kind: 'walk', to } }
   }
-  if (!input.working) return { look: 'mid', act: { kind: 'sit', until: beat + 40 + Math.floor(chance(beat, 7) * 60) } }
-  return { look: chance(beat, 8) < 0.5 ? 'left' : 'right', act: { kind: 'stand', until: beat + 6 + Math.floor(chance(beat, 9) * 14) } }
+  return { look: 'mid', act: { kind: 'sit', until: beat + 40 + Math.floor(chance(beat, 7) * 60) } }
 }
 
 const SITTING = ['.gggg.', 'grggrg', '.tggt.', 'gbbbbg', 'GGbbGG'] as const
@@ -255,52 +235,52 @@ export function poseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
   const { act } = me
   if (act.kind === 'hide') return null
   const age = 'at' in act ? beat - act.at : 0
-  const moving = act.kind === 'walk' || act.kind === 'stomp'
-  let rows: readonly string[] = act.kind === 'sit' || act.kind === 'nap' ? SITTING : walkerRows(act.kind === 'walk' ? me.x : moving ? age : 0, 'Krux', me.look)
-  let y = me.y
-  const eyes = act.kind === 'nap' || (act.kind === 'stomp' && age % 4 < 2) ? 'G' : act.kind === 'cheer' || mood === 'proud' ? 'y' : 'r'
+  let rows: readonly string[] = act.kind === 'sit' || act.kind === 'nap' ? SITTING : walkerRows(act.kind === 'walk' ? me.x : 0, 'Krux', me.look)
+  const eyes = act.kind === 'nap' ? 'G' : mood === 'proud' ? 'y' : 'r'
   if (eyes !== 'r') rows = rows.map((row, i) => (i === 1 ? row.replaceAll('r', eyes) : row))
-  if (act.kind === 'hop') y -= [0, 2, 3, 3, 2, 0][age] ?? 0
-  if (act.kind === 'cheer') {
-    y -= [0, 2, 3, 3, 2, 0][age % HOP_FRAMES] ?? 0
-    // Ręce w górę: z boków fartucha idą nad barki.
-    rows = rows.map((row, i) => (i === 3 ? row.replace(/^g(b+)g$/u, '.$1.') : i === 2 ? row.replace(/^\.(.*)\.$/u, 'g$1g') : row))
-  }
+  const y = act.kind === 'hop' ? me.y - ([0, 2, 3, 3, 2, 0][age] ?? 0) : me.y
   // Wychodzi zza linijki i za nią się chowa: widać tylko to, co ponad nią.
   if (act.kind === 'rise') rows = rows.slice(0, Math.min(rows.length, age + 1))
   if (act.kind === 'sink') rows = rows.slice(0, Math.max(0, rows.length - 2 * (age + 1)))
   return rows.length === 0 ? null : { rows, x: me.x, y: y - rows.length }
 }
 
-type SpacerState = { me: Walker; beat: number; input: Input; still: boolean; told: boolean }
+// `told`: ostatni meldunek o ograniczonym ruchu; przy `true` płótno jest puste i stoi. `waits`: jak w propsach.
+type SpacerState = { me: Walker; beat: number; told: boolean; waits: boolean }
 
-const Spacer: ClientModule<SpacerProps, SpacerState> = (given, surface) => {
-  const props = calmed(given, surface)
-  const input: Input = { working: props.working, cue: props.cue }
-  const state = surface.state ?? { me: { ...firstWalker(0), cue: props.cue?.id ?? 0 }, beat: 0, input, still: props.still, told: surface.isMotionReduced }
+const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
+  const start = props.outing * OUTING_FRAMES
+  const state = surface.state ?? { me: firstWalker(start), beat: start, told: surface.isMotionReduced, waits: props.waits }
   // O bezruchu z systemu wie tylko powierzchnia: hook dowiaduje się od płótna i stawia Kruxa w kuźni.
-  if (surface.state === undefined || state.told !== surface.isMotionReduced) surface.post({ isMotionReduced: surface.isMotionReduced })
+  const isNews = surface.state === undefined || state.told !== surface.isMotionReduced
+  if (isNews) surface.post({ isMotionReduced: surface.isMotionReduced })
   if (surface.state === undefined) {
-    let beat = 0
+    let beat = start
     let shapes = ''
     let world = worldOf([], 0, 0)
     surface.every(FRAME_MS, () => {
       const now = surface.state
-      if (now === undefined || now.still || !surface.isWindowFocused) return
+      if (now === undefined || now.told) return
+      // Droga z kuźni liczy się od chwili, gdy z niej wyszedł.
+      if (now.waits) {
+        if (now.me.act.kind !== 'hide') surface.setState({ ...now, me: firstWalker(beat) })
+        return
+      }
+      // Gdy nikt nie patrzy na okno, Krux kończy ruch i staje. Z kuźni wychodzi i wtedy: w pasie go już nie ma.
+      const { kind } = now.me.act
+      if (!surface.isWindowFocused && (kind === 'stand' || kind === 'sit' || kind === 'nap')) return
       beat += 1
       const seen = JSON.stringify([surface.columns, surface.rows, surface.beneath])
       if (seen !== shapes) {
         shapes = seen
         world = worldOf(surface.beneath, surface.columns, surface.rows)
       }
-      const me = stepWalker(now.me, world, now.input, beat)
+      const me = stepWalker(now.me, world, beat)
       if (me !== now.me) surface.setState({ ...now, me, beat })
     })
   }
-  if (surface.state === undefined || state.told !== surface.isMotionReduced || state.still !== props.still || state.input.working !== input.working || state.input.cue?.id !== input.cue?.id) {
-    surface.setState({ ...state, input, still: props.still, told: surface.isMotionReduced })
-  }
-  const pose = props.still ? null : poseOf(state.me, props.mood, state.beat)
+  if (isNews || state.waits !== props.waits) surface.setState({ ...state, told: surface.isMotionReduced, waits: props.waits })
+  const pose = surface.isMotionReduced || props.waits ? null : poseOf(state.me, props.mood, state.beat)
   surface.onPointer(event => {
     const now = surface.state
     if (event.type !== 'down' || now === undefined || now.me.act.kind === 'hide') return

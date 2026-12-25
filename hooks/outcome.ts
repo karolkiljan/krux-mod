@@ -1,7 +1,7 @@
 // Wynik komendy z jej wyjścia: czy przebieg testów padł. Służy minom i kanarkowi, więc nie
 // liczy testów, tylko odróżnia czerwone od zielonego.
 
-import { inBackground } from './voice'
+import { inBackground } from './shell'
 
 // Wywołanie powłoki w tle nie ma jeszcze końcowego wyniku. Silnik może je
 // przenieść w tło także po starcie: po Ctrl+B, limicie czasu albo zmianie tury.
@@ -97,10 +97,11 @@ export function hasRun(output: string, isError: boolean): boolean {
 // Wynik przebiegu testów. Padłe testy w wyjściu wygrywają z kodem 0: `npm test | tail` kończy się
 // kodem `tail`. Przy kilku podsumowaniach (monorepo) wystarcza jedno czerwone. Zielone podsumowanie
 // przy niezerowym kodzie znaczy, że padło coś innego w łańcuchu (`npm test; grep -c x plik`): `null`,
-// czyli ani czerwone testy, ani powód do dumy.
-export function testRun(output: string, isError: boolean): 'pass' | 'fail' | null {
+// czyli ani czerwone testy, ani powód do dumy. To samo, gdy kod nic nie mówi o testach (`exitTells`).
+export function testRun(output: string, isError: boolean, exitTells = true): 'pass' | 'fail' | null {
   const lines = output.replace(ANSI, '').split(/\r?\n/u).map(line => line.replace(STREAM_PREFIX, ''))
   if (lines.some(line => isFailureLine(line) || FAILED_SUMMARY.some(pattern => pattern.test(line)) || (FAILED_COUNT.test(line) && isSummary(line)))) return 'fail'
+  if (!exitTells) return null
   if (!isError) return 'pass'
   return lines.some(line => PASSED_SUMMARY.some(pattern => pattern.test(line)) || (PASSED_COUNT.test(line) && isSummary(line))) ? null : 'fail'
 }

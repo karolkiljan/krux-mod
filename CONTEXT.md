@@ -108,6 +108,14 @@ _Avoid_: jaskinia, tunel
 Spoczynek Kruxa przy palenisku, gdy nie ma roboty ani hordy na scenie.
 _Avoid_: idle, sen
 
+**Czekanie**:
+Scena w trakcie roboty, gdy Claude czeka na znak: `sleep`, pętla ze `sleep`, koniec cudzego przebiegu. Krux siada jak przy czekaniu na hordę, a podpis mówi, na co czeka.
+_Avoid_: drzemka, czuwanie
+
+**Spacer**:
+Krux poza kuźnią, na dole rozmowy, tryb `spacer`; tylko w spoczynku. Kuźnia stoi wtedy bez niego.
+_Avoid_: obchód (to kumpel w kuźni)
+
 **Scenka**:
 Zabawa dwóch orków na podłodze: szermierka, podanie stali, piątka, kłótnia albo kufle.
 _Avoid_: duet, animacja

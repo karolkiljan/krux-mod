@@ -30,8 +30,13 @@ import type { Act, Frame, Layer, Leg, Look, Route } from './stage'
 // Jeden znak siatki = jeden piksel; komórka terminala niesie dwa piksele w pionie.
 export { PALETTE }
 
-// Scena na płótnie: robota ze `KruxScene`, czekanie na hordę albo czuwanie przy palenisku w spoczynku.
-export type StageScene = KruxScene | 'lounge' | 'watch'
+// Scena na płótnie: robota ze `KruxScene`, czekanie albo czuwanie przy palenisku w spoczynku. Kto
+// czeka na znak (`wait`), siada na tych samych meblach co ten, kto czeka na hordę.
+export type StageScene = Exclude<KruxScene, 'wait'> | 'lounge' | 'watch'
+
+export function stageOf(scene: KruxScene): StageScene {
+  return scene === 'wait' ? 'lounge' : scene
+}
 
 export const ACTS: Record<StageScene, readonly Act[]> = {
   hammer: HAMMER_ACTS,

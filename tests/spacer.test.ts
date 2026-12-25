@@ -1,11 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { Beneath } from 'claude-code'
 
-import { BODY, blocksOf, firstWalker, poseOf, stepWalker, worldOf } from '../hooks/spacer'
-import type { Input, Walker } from '../hooks/spacer'
+import { BODY, WAY_FRAMES, blocksOf, firstWalker, poseOf, stepWalker, worldOf } from '../hooks/spacer'
+import type { Walker } from '../hooks/spacer'
 
-const WORK: Input = { working: true, cue: null }
-const REST: Input = { working: false, cue: null }
 const line = (x: number, y: number, columns: number): Beneath => ({ x, y, columns, rows: 1, kind: 'conversation' })
 // Dwa akapity z przerwami, w których mieści się ork, jak w prawdziwej odpowiedzi. Obok końca linijki
 // zostaje miejsce na skok.
@@ -15,10 +13,10 @@ function covers(me: Walker, beneath: readonly Beneath[]): boolean {
   return beneath.some(one => me.x < one.x + one.columns && me.x + BODY > one.x && me.y - BODY < (one.y + one.rows) * 2 && me.y > one.y * 2)
 }
 
-function live(me: Walker, beneath: readonly Beneath[], input: Input, from: number, frames: number, see: (me: Walker, beat: number) => void = () => {}): Walker {
+function live(me: Walker, beneath: readonly Beneath[], from: number, frames: number, see: (me: Walker, beat: number) => void = () => {}): Walker {
   const world = worldOf(beneath, 40, 14)
   for (let beat = from; beat < from + frames; beat += 1) {
-    me = stepWalker(me, world, input, beat)
+    me = stepWalker(me, world, beat)
     see(me, beat)
   }
   return me
@@ -41,7 +39,7 @@ test('the blank foot of a reply frame is no floor, a one-line message with a bac
   // Bez paska to wiadomość z tłem albo pełna linijka akapitu: Krux nie staje na jej tekście.
   expect(worldOf([line(0, 5, 40)], 40, 8).ledges).toEqual([{ y: 10, from: 0, to: 34 }])
   const paragraph = [line(0, 5, 40), line(0, 6, 34)]
-  live(firstWalker(0), paragraph, REST, 0, 2000, me => {
+  live(firstWalker(0), paragraph, 0, 2000, me => {
     if (me.act.kind !== 'hide') expect(covers(me, paragraph)).toBe(false)
   })
   // Dwa takie wiersze obok siebie to już malowane pole, na przykład wiadomość z tłem.
@@ -51,53 +49,56 @@ test('the blank foot of a reply frame is no floor, a one-line message with a bac
 test('Krux walks, leaps between lines and never stands on text', () => {
   const kinds = new Set<string>()
   const heights = new Set<number>()
-  live(firstWalker(0), TALK, WORK, 0, 3000, (me, beat) => {
-    kinds.add(me.act.kind)
-    if (me.act.kind !== 'hide') {
+  const starts = new Set<number>()
+  // Dwadzieścia wyjść, każde do pierwszej drzemki.
+  for (let start = 0; start < 20_000; start += 1000) {
+    live(firstWalker(start), TALK, start, WAY_FRAMES + 210, (me, beat) => {
+      kinds.add(me.act.kind)
+      if (me.act.kind === 'hide') return
+      if (me.act.kind === 'rise') starts.add(me.x)
       // Także w locie: z własnej woli skacze tylko pustym powietrzem.
       expect([beat, me.act.kind, covers(me, TALK)]).toEqual([beat, me.act.kind, false])
       heights.add(me.y)
-    }
-  })
-  expect([...kinds]).toEqual(expect.arrayContaining(['rise', 'stand', 'walk', 'leap']))
+    })
+  }
+  expect([...kinds]).toEqual(expect.arrayContaining(['rise', 'stand', 'walk', 'leap', 'sit']))
   expect([...heights]).toEqual(expect.arrayContaining([8, 18, 28]))
+  // Nie wychodzi po każdej turze w tym samym miejscu.
+  expect(starts.size).toBeGreaterThan(8)
+})
+
+test('a short break between two turns does not bring him out', () => {
+  expect(live(firstWalker(0), TALK, 0, WAY_FRAMES - 1).act.kind).toBe('hide')
+  expect(live(firstWalker(0), TALK, 0, WAY_FRAMES + 10).act.kind).not.toBe('hide')
 })
 
 test('a scrolled line carries him up, a vanished one drops him, covered ground sends him away', () => {
   const on = (y: number): Walker => ({ ...firstWalker(0), x: 5, y, act: { kind: 'stand', until: 99 } })
-  expect(live(on(18), [line(0, 8, 24)], WORK, 1, 1)).toMatchObject({ x: 5, y: 16, act: { kind: 'stand' } })
-  expect(live(on(18), [], WORK, 1, 12)).toMatchObject({ x: 5, y: 28 })
+  expect(live(on(18), [line(0, 8, 24)], 1, 1)).toMatchObject({ x: 5, y: 16, act: { kind: 'stand' } })
+  expect(live(on(18), [], 1, 12)).toMatchObject({ x: 5, y: 28 })
   const full = Array.from({ length: 14 }, (_, y) => line(0, y, 38))
-  expect(live(on(28), full, WORK, 1, 8).act.kind).toBe('hide')
-  expect(poseOf(live(on(28), full, WORK, 1, 300), 'calm', 300)).toBeNull()
+  expect(live(on(28), full, 1, 8).act.kind).toBe('hide')
+  expect(poseOf(live(on(28), full, 1, 300), 'calm', 300)).toBeNull()
   // Gdy zrobi się miejsce, wychodzi sam.
-  expect(live(live(on(28), full, WORK, 1, 300), [], WORK, 301, 20).act.kind).not.toBe('hide')
+  expect(live(live(on(28), full, 1, 300), [], 301, 20).act.kind).not.toBe('hide')
 })
 
-test('green tests cheer him, red ones make him stomp, once each', () => {
-  const me = live(firstWalker(0), [], WORK, 0, 12)
-  const kinds = (happy: boolean) => {
-    const seen: string[] = []
-    live(me, [], { working: true, cue: { id: 7, happy } }, 12, 60, one => { if (seen.at(-1) !== one.act.kind) seen.push(one.act.kind) })
-    return seen.filter(kind => kind === 'cheer' || kind === 'stomp')
-  }
-  expect([kinds(true), kinds(false)]).toEqual([['cheer'], ['stomp']])
-})
-
-test('in a long silence he naps and asks for almost no redraws', () => {
-  let me = live(firstWalker(0), TALK, REST, 0, 1000)
+test('in a long silence he naps and asks for almost no redraws; a click wakes him for a while', () => {
+  let me = live(firstWalker(0), TALK, 0, 1000)
   let drawn = 0
   let naps = 0
-  me = live(me, TALK, REST, 1000, 2000, next => {
+  me = live(me, TALK, 1000, 2000, next => {
     if (next !== me) drawn += 1
     me = next
     if (next.act.kind === 'nap') naps += 1
   })
   expect(naps).toBeGreaterThan(1500)
   expect(drawn).toBeLessThan(300)
-  // Robota budzi od razu.
-  const napping: Walker = { ...me, act: { kind: 'nap', until: 99_999 } }
-  expect(live(napping, TALK, WORK, 3000, 1).act.kind).not.toBe('nap')
+  const poked: Walker = { ...me, act: { kind: 'nap', until: 99_999 }, poked: true }
+  expect(live(poked, TALK, 3000, 1).act.kind).toBe('hop')
+  const after = new Set<string>()
+  live(poked, TALK, 3000, 200, next => after.add(next.act.kind))
+  expect(after).not.toContain('nap')
 })
 
 test('on the desktop every pixel sits in exactly one block', () => {

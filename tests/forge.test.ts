@@ -3,18 +3,20 @@ import { expect, test } from 'claude-code/testing'
 import { bandPlan } from '../hooks/band'
 import Forge from '../hooks/forge'
 import type { ForgeOrc, ForgeProps } from '../hooks/forge'
-import { CALM } from '../hooks/mood'
+import { CALM, EVENT_HOLD_MS } from '../hooks/mood'
 import { MATES } from '../hooks/roster'
-import { ACTS, CHEER_FROM, CHEER_TO, CUE_FRAMES, WINCE_TO, DUET_FRAMES, SPEAKER_COLOR, WALL_MIN, DUET_GAP, ERRAND_FRAMES, PALETTE, RISE_FRAMES, TOAST_RETURN, carried, doorX, errandEnd, errandPose, floorStart, kitAt, kitReach, quartersDoor, routeOf, stationX, tossFrames, trackGrid } from '../hooks/sprites'
+import { ACTS, CHEER_FROM, CHEER_TO, CUE_FRAMES, FRAME_MS, WINCE_TO, DUET_FRAMES, SPEAKER_COLOR, WALL_MIN, DUET_GAP, ERRAND_FRAMES, PALETTE, RISE_FRAMES, TOAST_RETURN, carried, doorX, errandEnd, errandPose, floorStart, kitAt, kitReach, quartersDoor, routeOf, stationX, tossFrames, trackGrid } from '../hooks/sprites'
 import type { Track } from '../hooks/sprites'
 import { STAND, calmed, legAt, pad } from '../hooks/stage'
 import { drawHeadless, headless, svgOf } from '../hooks/vector'
 
-// Powierzchnia na niby: stan, zegar klatek i elementy jako zwykłe obiekty.
+// Powierzchnia na niby: stan, zegar klatek, meldunki i elementy jako zwykłe obiekty.
 function surfaceOf() {
   let tick: (() => void) | null = null
+  const posts: unknown[] = []
   const surface = {
     state: undefined as unknown,
+    post: (data: unknown) => void posts.push(data),
     setState(next: unknown) {
       surface.state = next
     },
@@ -23,10 +25,10 @@ function surfaceOf() {
     },
     elements: { Box: (props: unknown) => ({ type: 'Box', props }), Text: (props: unknown) => ({ type: 'Text', props }) },
   }
-  return { surface, tick: () => tick?.() }
+  return { surface, posts, tick: () => tick?.() }
 }
 
-type Seen = { frame: number; idle: boolean; duet?: { host: string; guest: string; kind: string; at: number | null; meet?: number }; duetAt?: number; snoozing?: boolean; actors: Record<string, { leftAt: number | null; slot: number; home: number; arrived: number; from: number; pending?: string; errand?: { at: number; from: number; spot: number; took?: readonly string[]; brings?: readonly string[]; start?: number; lead?: number }; enter: number; track: Track; handoff?: { at: number; flight: number }; cue?: { id: string; at: number; held?: true }; effortAt?: number; rise?: number; door?: number; left?: { x: number; rows?: readonly string[] } }> }
+type Seen = { frame: number; idle: boolean; stroll?: { face: string }; duet?: { host: string; guest: string; kind: string; at: number | null; meet?: number }; duetAt?: number; snoozing?: boolean; actors: Record<string, { leftAt: number | null; slot: number; home: number; arrived: number; from: number; pending?: string; errand?: { at: number; from: number; spot: number; took?: readonly string[]; brings?: readonly string[]; start?: number; lead?: number }; enter: number; track: Track; handoff?: { at: number; flight: number }; cue?: { id: string; at: number; held?: true }; effortAt?: number; rise?: number; door?: number; left?: { x: number; rows?: readonly string[] } }> }
 
 const KRUX: ForgeOrc = { key: 'krux', face: 'Krux', scene: 'lounge', mood: 'calm' }
 const NIUCH: ForgeOrc = { key: 'a1', face: 'Niuch', scene: 'scout', mood: 'calm' }
@@ -1374,6 +1376,104 @@ test('Krux waits for the last scroll where he stands: no new gear and no sleep w
   const watch: ForgeProps = { ...done, orcs: [{ ...KRUX, scene: 'watch' }] }
   for (let i = 0; i < 160 && !(seen.surface.state as Seen).idle; i++) { seen.tick(); draw(watch, seen.surface) }
   expect((seen.surface.state as Seen).actors.krux!.track.scene).toBe('watch')
+})
+
+// Krux na spacerze (tryb `spacer`): w składzie nie ma nikogo, a kuźnia stoi dalej.
+const EMPTY: ForgeProps = { ...FLOOR, rest: true, orcs: [] }
+
+test('going for a stroll Krux stows his gear and leaves through the quarters', { timeoutMs: 30_000 }, () => {
+  // W ostatnich dwóch przepuszcza przy ścianie kumpla na obchodzie.
+  for (const [columns, after] of [[75, 5], [100, 40], [120, 210], [150, 90], [200, 90]] as const) for (const scene of ['hammer', 'pick'] as const) {
+    const plan = (more: object) => bandPlan({ working: false, activity: null, strikes: 1, total: 1, moods: CALM, members: [], held: null, waiting: false, still: false, now: 10_000, columns, rows: 7, hasClient: true, ...more }).stage!.props
+    const { surface, tick } = surfaceOf()
+    const work = plan({ working: true, activity: { scene, verb: 'Krux kuć', target: '' } })
+    draw(work, surface)
+    for (let i = 0; i < after; i++) { tick(); draw(work, surface) }
+    let [frames, stowed, door] = [0, false, undefined as number | undefined]
+    draw(plan({ away: true }), surface)
+    for (; (surface.state as Seen).actors.krux !== undefined && frames < 200; frames += 1) {
+      const krux = (surface.state as Seen).actors.krux!
+      stowed ||= krux.errand?.took !== undefined
+      door = krux.door
+      tick()
+      draw(plan({ away: true }), surface)
+    }
+    expect([columns, scene, stowed, door !== undefined, (surface.state as Seen).actors.krux]).toEqual([columns, scene, true, true, undefined])
+  }
+})
+
+test('the forge without Krux sleeps, a mate still walks through it now and then, and a call to work brings Krux back through the door', () => {
+  const { surface, tick } = surfaceOf()
+  const seen = () => surface.state as Seen
+  draw(EMPTY, surface)
+  const met = new Set<string>()
+  let [quiet, walks] = [0, 0]
+  for (let i = 0; i < 1200; i++) {
+    tick()
+    draw(EMPTY, surface)
+    if (seen().idle) quiet += 1
+    if (seen().stroll !== undefined) walks += 1
+    for (const key of Object.keys(seen().actors)) met.add(key)
+  }
+  // Gość wpada do Kruxa, więc do pustej kuźni nikt.
+  expect([walks > 0, [...met]]).toEqual([true, []])
+  expect(quiet).toBeGreaterThan(600)
+  const work: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'pick' }] }
+  draw(work, surface)
+  expect(seen().actors.krux).toMatchObject({ from: quartersDoor(140, true), rise: 1 })
+  for (let i = 0; i < 160 && seen().actors.krux!.track.scene !== 'pick'; i++) { tick(); draw(work, surface) }
+  expect(seen().actors.krux).toMatchObject({ home: 118, track: { scene: 'pick' } })
+})
+
+test('a mate who ends just before the stroll still hands the scroll over: Krux catches it and only then leaves', () => {
+  const { surface, tick } = surfaceOf()
+  const seen = () => surface.state as Seen
+  const waiting: ForgeProps = { ...FLOOR, orcs: [KRUX, { ...NIUCH, scene: 'pick' }] }
+  draw(waiting, surface)
+  for (let i = 0; i < 30; i++) { tick(); draw(waiting, surface) }
+  const out: ForgeProps = { ...EMPTY, cues: [{ key: 'a1', kind: 'handoff', until: 9_000_000 }] }
+  draw(out, surface)
+  expect(seen().actors.a1!.handoff).toBeDefined()
+  for (let i = 0; i < 200 && seen().actors.a1 !== undefined && seen().frame < seen().actors.a1!.leftAt!; i++) {
+    expect(seen().actors.krux!.leftAt).toBe(null)
+    tick()
+    draw(out, surface)
+  }
+  for (let i = 0; i < 160 && !seen().idle; i++) { tick(); draw(out, surface) }
+  expect([seen().idle, Object.keys(seen().actors)]).toEqual([true, []])
+})
+
+// Rozmowa czeka na te meldunki, więc żaden nie może przyjść, zanim Krux naprawdę zniknie z rysunku.
+test('the forge says when Krux is in it and when he has really left', () => {
+  for (const flat of [false, true]) {
+    const { surface, posts, tick } = surfaceOf()
+    const seen = () => surface.state as Seen
+    const work: ForgeProps = { ...(flat ? FLAT : FLOOR), orcs: [{ ...KRUX, scene: 'pick' }] }
+    const out: ForgeProps = { ...(flat ? FLAT : FLOOR), rest: true, orcs: [] }
+    const run = (props: ForgeProps, frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        draw(props, surface)
+        expect([flat, i, posts.at(-1)]).toEqual([flat, i, { isKruxIn: seen().actors.krux !== undefined }])
+        tick()
+      }
+    }
+    run(work, 60)
+    run(out, 160)
+    run(work, 60)
+    expect(posts).toEqual([{ isKruxIn: true }, { isKruxIn: false }, { isKruxIn: true }])
+  }
+  // Rysunek w panelu `/krux` to nie on.
+  const { surface, posts } = surfaceOf()
+  draw({ ...FLAT, variant: 'pane' }, surface)
+  expect(posts).toEqual([])
+})
+
+test('on a flat band Krux comes back from the stroll from the right edge, not out of thin air', () => {
+  const { surface } = surfaceOf()
+  draw({ ...FLAT, rest: true, orcs: [] }, surface)
+  draw({ ...FLAT, orcs: [{ ...KRUX, scene: 'hammer' }] }, surface)
+  const { from, home } = (surface.state as Seen).actors.krux!
+  expect(from).toBeGreaterThan(home)
 })
 
 test('a mate past the last slot after the stage narrows takes a free one and keeps working', () => {

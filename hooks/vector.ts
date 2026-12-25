@@ -9,12 +9,15 @@ import { terminalText } from './terminal-text'
 // Element drzewa płótna: tyle, ile `forge.ts` buduje z `Box` i `Text`.
 export type Drawn = { type: string; props: { key?: string; color?: string; backgroundColor?: string; children?: readonly (Drawn | string)[] } }
 
-// Powierzchnia płótna bez `Client`. `written`: rysunek zapisał stan; `tick`: zegar klatek płótna.
+// Powierzchnia płótna bez `Client`. `written`: rysunek zapisał stan; `tick`: zegar klatek płótna;
+// `posted`: ostatni meldunek płótna, w terminalu to `ui.message`.
 export type Headless = {
   state: unknown
   written: boolean
   tick: (() => void) | null
+  posted: unknown
   setState: (next: unknown) => void
+  post: (data: unknown) => void
   every: (ms: number, fn: () => void) => () => void
   elements: { Box: (props: object) => Drawn; Text: (props: object) => Drawn }
 }
@@ -24,9 +27,13 @@ export function headless(): Headless {
     state: undefined,
     written: false,
     tick: null,
+    posted: undefined,
     setState: next => {
       surface.state = next
       surface.written = true
+    },
+    post: data => {
+      surface.posted = data
     },
     every: (_ms, fn) => {
       surface.tick = fn

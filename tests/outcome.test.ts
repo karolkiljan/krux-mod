@@ -35,6 +35,15 @@ test('a green summary behind a nonzero exit is neither red tests nor a reason fo
   expect(testRun('Exit code 1\n0 pass\n0 fail', true)).toBe('fail')
 })
 
+// Pętla, `if` i funkcja mają własny kod: 0 także po padłych testach, 1 także po zielonych.
+test('when the exit code tells nothing about the tests, only a failure in the output counts', () => {
+  for (const isError of [false, true]) {
+    expect(testRun('', isError, false)).toBe(null)
+    expect(testRun('      Tests  6 passed (6)', isError, false)).toBe(null)
+    expect(testRun('run 1: 1\n(fail) a > b', isError, false)).toBe('fail')
+  }
+})
+
 test('a command that was refused or stopped never ran', () => {
   expect(hasRun('Exit code 1\n1 failed', true)).toBe(true)
   expect(hasRun('Exit code 1370', true)).toBe(true)

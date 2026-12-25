@@ -37,8 +37,13 @@ test('a failed look around is no cave-in: grep without hits, git diff with exit 
   for (const command of ['grep -rn nope hooks', 'ls /nope', 'git diff --exit-code']) {
     expect(recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)).toEqual(NOTHING)
   }
+  // Czekanie też tylko patrzy: znaku jeszcze nie ma albo zielone na GitHubie nie przyszło.
+  for (const command of ['sleep 30; grep -q gotowe build.log', 'gh pr checks 5 --watch', 'until [ -f gotowe ]; do sleep 2; done', 'gh run view 5 --log-failed']) {
+    expect([command, recordTool(EMPTY_LORE, 'Bash', { command }, true, EXIT)]).toEqual([command, NOTHING])
+  }
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm install' }, true, EXIT).event).toBe('zawał')
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'git commit -m x' }, true, EXIT).event).toBe('zawał')
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'sleep 30; ./deploy.sh' }, true, EXIT).event).toBe('zawał')
 })
 
 // Te odczyty kodem 1 odpowiadają „nie” albo „różne”: brak pliku, różnica, brak klucza.
@@ -88,6 +93,25 @@ test('failures in the output turn a zero exit red, whatever the exit code of the
   const piped = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test 2>&1 | tail -20' }, false, '(fail) auth > login\n 3 pass\n 1 fail')
   expect(piped).toMatchObject({ lore: { testFails: 1 }, event: 'test-fail' })
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, false, ' 4 pass\n 0 fail').event).toBe('test-pass')
+})
+
+// Scena poznaje testy także w pętli i w `if`, ale kod wyjścia nic tam o nich nie mówi.
+test('tests and builds in a loop or a condition turn red by the output and never green', async () => {
+  const seen = (command: string, text: string, isError = false) => recordTool(EMPTY_LORE, 'Bash', { command }, isError, isError ? `${EXIT}\n${text}` : text).event
+  for (const command of ['for i in 1 2 3; do npm test; done', 'for d in a b; do cd $d; npm test; done', 'if npm test; then echo PASS; else echo FAIL; fi', 'if [ -d web ]; then cd web; npm test; fi', 't() { npm test; }; t', '! npm test']) {
+    expect([command, seen(command, ' 3 pass\n 0 fail'), seen(command, '', true)]).toEqual([command, null, null])
+    expect([command, seen(command, ' 2 pass\n 1 fail')]).toEqual([command, 'test-fail'])
+  }
+  const build = 'for p in a b; do npx tsc -p $p; done'
+  expect([seen(build, ''), seen(build, '', true), seen(build, 'a.ts(1,1): error TS2304: x')]).toEqual([null, null, 'build-fail'])
+  // Commita w `if` mogło nie być, a kod wyjścia i tak jest zerem.
+  expect(seen('if git diff --cached --quiet; then echo nic; else git commit -m x; fi', 'nic')).toBe(null)
+  // RuboCop za filtrem: kod zjada `tail`, ale wykroczenia widać.
+  const cop = 'bundle exec rubocop | tail -3'
+  expect([seen(cop, '5 files inspected, 2 offenses detected'), seen(cop, '5 files inspected, 12 offenses detected, 2 offenses corrected')]).toEqual(['build-fail', 'build-fail'])
+  expect([seen(cop, '5 files inspected, 2 offenses detected, 2 offenses corrected'), seen(cop, '5 files inspected, no offenses detected')]).toEqual(['build-pass', 'build-pass'])
+  // Kontroli składni wierzy się tylko po awarii: jej błędu w uciętym wyjściu nikt by nie poznał.
+  expect([seen('node --check a.mjs; echo ok', 'SyntaxError: x'), seen('node --check a.mjs', 'SyntaxError: x', true)]).toEqual([null, 'zawał'])
 })
 
 test('a test run sent to the background is not a run yet', async () => {
