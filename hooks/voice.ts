@@ -96,7 +96,7 @@ export function userLine(mode: KruxMode, on: boolean): string {
     case 'kowal':
       return on ? 'Kowal zostaje nad promptem także w spoczynku.' : 'Kowal schodzi znad promptu, gdy Claude kończy robotę.'
     case 'spacer':
-      return on ? 'Spacer włączony: w spoczynku Krux chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie.' : 'Spacer wyłączony: Krux zostaje w kuźni.'
+      return on ? 'Spacer włączony: w spoczynku Krux chodzi po dole rozmowy, na Desktopie i w terminalu na pełnym ekranie. W terminalu z trybem `czat` łazi po drabinach na całej wysokości okna.' : 'Spacer wyłączony: Krux zostaje w kuźni.'
     case 'tlo':
       return on ? 'Tło włączone: kopalnia za rozmową, na Desktopie i w terminalu na pełnym ekranie.' : 'Tło wyłączone: wraca zwykły wygląd.'
     case 'dzwiek':
@@ -115,7 +115,7 @@ export const HELP = [
   '/krux on | off — persona i cały wygląd',
   '/krux animacje [on|off] — kowal nad promptem',
   '/krux kowal [on|off] — kowal także w spoczynku',
-  '/krux spacer [on|off] — w spoczynku Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie)',
+  '/krux spacer [on|off] — w spoczynku Krux chodzi po dole rozmowy (Desktop i terminal na pełnym ekranie), a w terminalu z trybem czat po drabinach na całej wysokości okna',
   '/krux tlo [on|off] — kopalnia za rozmową (Desktop i terminal na pełnym ekranie)',
   '/krux dzwiek [on|off] — dźwięk kuźni razem z tłem (Desktop)',
   '/krux czat [on|off] — rozmowa jak w komunikatorze (terminal)',
