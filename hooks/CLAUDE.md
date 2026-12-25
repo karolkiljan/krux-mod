@@ -9,9 +9,9 @@ Zmiana zachowania moda aktualizuje odpowiedni wiersz macierzy albo niezmiennik w
 ```text
 register.ts        wszystkie hooki moda; jedyny moduł, który zna `$`
 voice.ts           tryby i komenda `/krux`, słowa spinnera, sceny i podpisy narzędzi (`describeTool`), rodzaj roboty dla kroniki (`workOf`)
-shell.ts           komendy powłoki: co łańcuch robi (`shellKind`, `onlyReads`, `inBackground`, `isCommitCommand`), skąd wiadomo, jak się skończył (`resultOf`), oraz rodzaj i cel dla pasa (`shellWork`)
+shell.ts           komendy powłoki: co łańcuch robi (`shellKind`, `onlyReads`, `inBackground`, `isCommitCommand`), skąd wiadomo, jak się skończył (`proofOf`), oraz rodzaj i cel dla pasa (`shellWork`)
 roster.ts          horda w jednej tabeli: fach, odmiana imienia, para do sporu w scenkach, typ subagenta, fartuch
-outcome.ts         czy komenda w ogóle ruszyła (`hasRun`), wynik testów z wyjścia runnera (`testRun`), robota w tle (`isBackgroundToolCall`)
+outcome.ts         czy komenda w ogóle ruszyła (`hasRun`), wynik testów i budowania z wyjścia narzędzia (`testRun`, `buildRun`), robota w tle (`isBackgroundToolCall`)
 lore.ts            kronika sesji: zdarzenia z wywołań narzędzi, z których orkowie biorą miny i ruch
 mood.ts            miny orków i teksty dymków w trakcie roboty
 crew.ts            przejścia sceny poza Kruxem (`crewAfter`): kumple, dymek, znaki dla płótna
@@ -98,7 +98,8 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Mod nie wpływa na robotę modelu poza personą: nic nie dokłada do promptu Morry, nie zatrzymuje tury, nie skraca odpowiedzi, nie woła modelu i nie uruchamia komend.
 - Persona mówi wprost, że głos to barwa, nie treść, i mieści się w 4500 znaków (test). Zasada, której brak nie psuje odpowiedzi, do niej nie wchodzi.
 - Zgody na narzędzia obsługuje wyłącznie silnik: mod nie rejestruje `tool.check`.
-- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kronika nie liczy roboty w tle, odczytów i czekania z kodem 1 ani komend, które nie ruszyły albo ktoś je zabił (odmowa, sygnał), a wynik testów bierze z podsumowania runnera, nie z samego kodu wyjścia: zielone podsumowanie przy kodzie 1 nie jest ani czerwone, ani zielone (`tests/outcome.test.ts`). Kod wyjścia liczy się tylko wtedy, gdy należy do testów albo budowania (`resultOf`). Po potoku, `;`, w pętli i w `if` mówi samo wyjście, a gdy go nie widać albo testy nie mają w nim podsumowania, nikt nic nie wie i nic się nie dzieje. Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
+- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kronika nie liczy roboty w tle, odczytów i czekania z kodem 1 ani komend, które nie ruszyły albo ktoś je zabił (odmowa, sygnał). Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
+- Zieleń potrzebuje dowodu, bo kanarek i mina Kruxa mają nie kłamać (`tests/outcome.test.ts`, nagrane wyjścia w `tests/runs.ts`). Kod wyjścia jest dowodem tylko wtedy, gdy należy do testów albo budowania (`proofOf`), a zielone podsumowanie przy kodzie 1 nie jest ani czerwone, ani zielone: padło coś innego. Po potoku, `;`, w pętli i w `if` zieleń daje dopiero wiersz, w którym narzędzie samo dopisałoby porażkę, po jednym na przebieg. Runner, który padłe testy pisze obok (cargo, Go, Gradle, Maven, XCTest, mocha, Playwright), musi do tego pokazać koniec wyjścia: `tail` go pokazuje, `head` i `grep` nie. Bez dowodu nikt nic nie wie i nic się nie dzieje. Znany wyjątek: vitest i jest nie liczą w wierszu `Tests` pliku, który się nie wczytał, więc sam ten wiersz bywa zielony na wyrost.
 
 ### Silnik
 
