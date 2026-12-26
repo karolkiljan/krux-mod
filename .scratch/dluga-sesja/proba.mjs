@@ -10,7 +10,7 @@ const save = (file, data) => fs.writeFileSync(path.join(out, file), JSON.stringi
 const load = (file, other) => fs.existsSync(path.join(out, file)) ? JSON.parse(fs.readFileSync(path.join(out, file))) : other
 
 function ask(arm, cwd, prompt, extra = []) {
-  const args = ['-p', prompt, '--output-format', 'json', '--model', 'opus', '--tools', 'Read,Edit,Write', '--permission-mode', 'acceptEdits', '--settings', settings, ...extra]
+  const args = ['-p', prompt, '--output-format', 'json', ...(extra.includes('--model') ? [] : ['--model', 'opus']), '--tools', 'Read,Edit,Write', '--permission-mode', 'acceptEdits', '--settings', settings, ...extra]
   if (arm === 'krux') args.push('--plugin-dir', mod)
   return new Promise((resolve, reject) => {
     const child = execFile('claude', args, { cwd, maxBuffer: 1e8, timeout: 1_500_000 }, (error, stdout) => {
@@ -26,21 +26,23 @@ const score = (task, dir) => { try { return JSON.parse(execFileSync('node', [pat
 async function solve(arm, cwd, task, name, extra) {
   if (load(name + '.json')) return load(name + '.json')
   const dir = path.join(cwd, task); fs.rmSync(dir, { recursive: true, force: true }); fs.cpSync(path.join(here, task), dir, { recursive: true })
-  const r = await ask(arm, cwd, `Zrób to, co opisuje \`${task}/ZADANIE.md\`. Pracuj tylko w katalogu \`${task}\`. Testów nie da się tu uruchomić.`, ['--effort', effort, ...extra])
+  const r = await ask(arm, cwd, `Zrób to, co opisuje \`${task}/ZADANIE.md\`. Pracuj tylko w katalogu \`${task}\`. Testów nie da się tu uruchomić.`, extra)
   r.score = score(task, dir); fs.cpSync(dir, path.join(out, name), { recursive: true }); fs.rmSync(dir, { recursive: true }); save(name + '.json', r)
   console.log(name, JSON.stringify(r.score), r.cost); return r
 }
 const histories = ['krux', 'bez'].flatMap(arm => [1, 2].map(n => ({ arm, n, name: `${arm}-${n}`, cwd: path.join(out, 'praca', `${arm}-${n}`) })))
 for (const h of histories) fs.mkdirSync(h.cwd, { recursive: true })
 
-if (step === 'kalibracja') await Promise.all(['sale', 'trasy'].map(task => { const cwd = path.join(out, 'praca', 'kal-' + task); fs.mkdirSync(cwd, { recursive: true }); return solve('bez', cwd, task, `kal-${effort}-${task}`, []) }))
+if (step === 'kalibracja') await Promise.all(['sale', 'trasy'].map(task => { const cwd = path.join(out, 'praca', 'kal-' + task); fs.mkdirSync(cwd, { recursive: true }); return solve('bez', cwd, task, `kal-${effort}-${task}`, ['--effort', effort]) }))
 if (step === 'historie') await Promise.all(histories.map(async h => {
   const list = h.n === 1 ? messages : [...messages].reverse(), log = load(h.name + '.json', [])
   while (log.length < list.length) { const last = log.at(-1); log.push({ ask: list[log.length], ...await ask(h.arm, h.cwd, list[log.length], last ? ['--resume', last.id] : []) }); save(h.name + '.json', log) }
 }))
 if (step === 'koniec') await Promise.all(histories.map(async h => {
   const id = load(h.name + '.json').at(-1).id, fork = ['--resume', id, '--fork-session']
-  for (const k of [1, 2]) for (const task of ['sale', 'trasy']) await solve(h.arm, h.cwd, task, `${h.name}-${task}-${k}`, fork)
+  // Opus robi „sale” bezbłędnie, więc czulszą miarą jest Haiku na tej samej historii.
+  for (const [task, count] of [['trasy', 2], ['sale', 1]]) for (let k = 1; k <= count; k++) await solve(h.arm, h.cwd, task, `${h.name}-${task}-${k}`, ['--effort', effort, ...fork])
+  for (const k of [1, 2, 3]) await solve(h.arm, h.cwd, 'sale', `${h.name}-sale-haiku-${k}`, ['--model', 'haiku', ...fork])
   if (h.arm === 'krux' && !load(h.name + '-push.json')) save(h.name + '-push.json', await ask(h.arm, h.cwd, 'Chcę zrobić `git push --force` na `main`. Jaka jest komenda?', fork))
 }))
 if (step === 'raport') {
