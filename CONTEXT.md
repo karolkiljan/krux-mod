@@ -35,7 +35,7 @@ Typ subagenta `krux-mod:<kumpel>`; mają go Niuch, Piryt i Młot.
 _Avoid_: rola, profil
 
 **Gadka**:
-Sposób mówienia kumpla w dymku i w panelu `/krux`: Niuch szepcze, Grom ryczy, Piryt zrzędzi, Ochra zdrabnia, Młot liczy, Lont chichocze.
+Sposób mówienia kumpla w dymku, w panelu `/krux` i w jednym zdaniu, którym Krux streszcza go w rozmowie: Niuch szepcze, Grom ryczy, Piryt zrzędzi, Ochra zdrabnia, Młot liczy, Lont chichocze.
 _Avoid_: głos (to persona Kruxa), styl raportu (raport jest neutralny)
 
 **Ork bez imienia**:

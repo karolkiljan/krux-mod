@@ -85,7 +85,7 @@ Każdy ma swój charakter i swoją gadkę:
 | Młot | liczy na głos i nie wierzy na słowo | „Raz. Dwa. Próba npm test” |
 | Lont | chichocze, a przed hukiem mierzy trzy razy | „Miara, miara, bum rm -rf dist” |
 
-Gadkę widać w dymkach przy robocie i w spisie hordy w panelu `/krux`. Model jej nie czyta, a zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
+Gadkę widać w dymkach przy robocie i w spisie hordy w panelu `/krux`, a w rozmowie Krux oddaje ją jednym zdaniem i dalej sam podaje fakty z meldunku. Prompty, zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
 
 ## Orca
 

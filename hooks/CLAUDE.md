@@ -154,7 +154,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 
 ### Kumple
 
-- Charakter kumpla to rysunek: gest, czynność, dymek i zawołanie. Model go nie widzi, a prompty z `agents/`, zlecenia i raporty są neutralne (test), więc na jego robotę nic z tego nie wpływa.
+- Charakter kumpla widać w rysunku (gest, czynność, dymek, zawołanie) i w jednym zdaniu, którym Krux streszcza go w rozmowie. Linii z `mate-voice.ts` model nie widzi, sposób mówienia zna z persony, więc oba miejsca zmienia się razem. Prompty z `agents/`, zlecenia i raporty są neutralne (test), więc na robotę kumpla nic z tego nie wpływa.
 - Na scenie gra sześciu, typ subagenta ma trzech: Niuch, Piryt i Młot. Grom, Ochra i Lont chodzą jako `general-purpose` z imieniem na początku opisu, bo własny prompt nic im nie dawał, a kosztował miejsce na liście typów.
 - Plik z `agents/` to cały prompt systemowy kumpla: cel, najkrótsza droga do dowodu, granice i luka na końcu raportu. Bez limitów tur i słów, bez nakazów ponownego sprawdzania. Żaden nie dostaje narzędzi edycji (test).
 - Niuch i Młot chodzą na `haiku`, Piryt na modelu sesji (`inherit`) i bez `effort`, bo pole nadpisuje poziom sesji.
