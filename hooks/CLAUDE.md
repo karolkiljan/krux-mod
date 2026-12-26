@@ -17,6 +17,7 @@ lore.ts            kronika sesji: zdarzenia z wywołań narzędzi, z których or
 mood.ts            miny orków, myśli Kruxa i wybór dymka w trakcie roboty
 crew.ts            przejścia sceny poza Kruxem (`crewAfter`): kumple, dymek, znaki dla płótna
 band.ts            plan pasa nad promptem (`bandPlan`)
+pane.ts            plan panelu `/krux` (`panePlan`): co się mieści w jego kolumnach i wierszach
 forge.ts           płótno `Client`: podłoga, marsz, wyprawy po sprzęt, kwatery, scenki, odwiedziny, obchód
 sprites.ts         katalog scen, oś czynności, pokój, chodnik, dymek, nakładki spojrzeń i mowy
 fine-scene.ts      pas w drobnych znakach dla terminala, który sam je rysuje: składa scenę z tych samych części co `forge.ts`
@@ -97,7 +98,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `Underlay` | terminal na pełnym ekranie, tryb `tlo` | `Client` pod oknem, bez dołu ekranu (`FOOT_WITH_BAND`, `FOOT_BARE`); w bezruchu i przy `animacje off` stoi |
 | `Underlay` | terminal na pełnym ekranie, tryby `spacer` i `czat`, persona i `animacje` `on`, wolny pas obok odpowiedzi i wysokość od `SHAFT_MIN` | płótno `shaft.ts` przy prawej krawędzi rozmowy (`viewport`, więc obok otwartego panelu, nie pod nim), na kopalni, gdy jest i ona. Pomosty i drabiny stoją także przy robocie i zawsze nad miejscem na pas (`FOOT_WITH_BAND`), więc tura ich nie rusza, a Krux jest na nich tylko na spacerze |
 | `Pane` `kopalnia` | `/krux kopalnia` | żywy przekrój kopalni; za mały panel dostaje jedną linię, Desktop to samo płótno jako `Svg` |
-| `Pane` `krux` | `/krux` | kuźnia, przyciski trybów pod cyframi, spis hordy z fachem i, gdy jest na nie szerokość, z zawołaniem; w niskim panelu horda staje w dwóch kolumnach, a rysunek maleje i znika pierwszy |
+| `Pane` `krux` | `/krux` | kuźnia, przyciski trybów pod cyframi, spis hordy z fachem; w niskim panelu horda staje w dwóch kolumnach, a rysunek maleje i znika. Zawołania kumpli stoją obok fachu albo pod nim, tylko gdy zostaje na nie miejsce |
 | `ui.fault` | płótno padło | nazwa modułu do `faulted`: miejsca tego modułu rysują sam tekst, linia do debug logu; po awarii spaceru Krux wraca do kuźni, po awarii szybu na dół rozmowy |
 
 ## Niezmienniki

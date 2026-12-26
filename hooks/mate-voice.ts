@@ -90,7 +90,7 @@ export const MATE_VOICE: Record<KruxMate, MateVoice> = {
   },
   // Zdrobnienia, farbki i równe brzegi.
   Ochra: {
-    motto: 'Ździebko w lewo… o, ślicznie.',
+    motto: 'Ździebko w lewo… ślicznie.',
     lines: {
       read: ['Runki oglądać', 'Zerkać na runki'],
       torch: ['Kolorku szukać', 'Świecić lampeczką'],

@@ -1188,17 +1188,17 @@ test('all mode buttons sit in equal cells that wrap to the pane width', async ($
   expect(wrap?.props?.flexWrap).toBe('wrap')
 })
 
-test('the pane introduces each mate with his own call, and a narrow one keeps to the trade', async ($, on) => {
+test('the pane introduces each mate with his own call, also in a narrow one, and a low one keeps to the trade', async ($, on) => {
   engine(on, new Map())
   await start($)
-  const calls = async (bodyColumns: number) => {
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns } })
+  const calls = async (bodyColumns: number, bodyRows: number) => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
     expect(await ui.find({ type: 'Text', text: /^ocena: review, ryzyko/ })).toBeDefined()
     const found = await Promise.all(MATES.map(mate => ui.find({ type: 'Text', text: MATE_VOICE[mate].motto })))
     await ui.unmount()
     return found.filter(element => element !== undefined).length
   }
-  expect([await calls(80), await calls(60)]).toEqual([MATES.length, 0])
+  expect([await calls(76, 18), await calls(76, 13), await calls(43, 38), await calls(43, 23)]).toEqual([MATES.length, MATES.length, MATES.length, 0])
 })
 
 test('a low pane gives its rows to the modes and the horde first, then to the smith', async ($, on) => {
