@@ -1,20 +1,23 @@
 import { expect, test } from 'claude-code/testing'
 import type { Beneath } from 'claude-code'
 
-import { BODY, WAY_FRAMES, blocksOf, firstWalker, poseOf, stepWalker, worldOf } from '../hooks/spacer'
-import type { Walker } from '../hooks/spacer'
+import { FINE_COLORS } from '../hooks/fine-scene'
+import { crowded } from '../hooks/octant'
+import Spacer, { BODY, FINE_BODY, WAY_FRAMES, blocksOf, finePoseOf, firstWalker, poseOf, stepWalker, worldOf } from '../hooks/spacer'
+import type { Body, SpacerProps, Walker } from '../hooks/spacer'
+import { drawHeadless, headless } from '../hooks/vector'
 
 const line = (x: number, y: number, columns: number): Beneath => ({ x, y, columns, rows: 1, kind: 'conversation' })
 // Dwa akapity z przerwami, w których mieści się ork, jak w prawdziwej odpowiedzi. Obok końca linijki
 // zostaje miejsce na skok.
 const TALK = [line(0, 4, 24), line(0, 9, 30), line(0, 10, 12)]
 
-function covers(me: Walker, beneath: readonly Beneath[]): boolean {
-  return beneath.some(one => me.x < one.x + one.columns && me.x + BODY > one.x && me.y - BODY < (one.y + one.rows) * 2 && me.y > one.y * 2)
+function covers(me: Walker, beneath: readonly Beneath[], { wide, tall }: Body = BODY): boolean {
+  return beneath.some(one => me.x < one.x + one.columns && me.x + wide > one.x && me.y - tall < (one.y + one.rows) * 2 && me.y > one.y * 2)
 }
 
-function live(me: Walker, beneath: readonly Beneath[], from: number, frames: number, see: (me: Walker, beat: number) => void = () => {}): Walker {
-  const world = worldOf(beneath, 40, 14)
+function live(me: Walker, beneath: readonly Beneath[], from: number, frames: number, see: (me: Walker, beat: number) => void = () => {}, body: Body = BODY): Walker {
+  const world = worldOf(beneath, 40, 14, body)
   for (let beat = from; beat < from + frames; beat += 1) {
     me = stepWalker(me, world, beat)
     see(me, beat)
@@ -65,6 +68,57 @@ test('Krux walks, leaps between lines and never stands on text', () => {
   expect([...heights]).toEqual(expect.arrayContaining([8, 18, 28]))
   // Nie wychodzi po każdej turze w tym samym miejscu.
   expect(starts.size).toBeGreaterThan(8)
+})
+
+test('the fine Krux needs more room, keeps to whole cells and never covers text, whatever he does', () => {
+  expect(worldOf([line(0, 5, 20)], 40, 8, FINE_BODY).ledges).toEqual([{ y: 10, from: 0, to: 16 }, { y: 16, from: 20, to: 32 }])
+  const talk = [line(0, 5, 24), line(0, 11, 26), line(0, 12, 12)]
+  const kinds = new Set<string>()
+  const wrong: unknown[] = []
+  for (let start = 0; start < 20_000; start += 1000) {
+    live(firstWalker(start), talk, start, WAY_FRAMES + 260, (me, beat) => {
+      kinds.add(me.act.kind)
+      for (const mood of ['calm', 'grumpy', 'proud'] as const) {
+        const pose = finePoseOf(me, mood, beat)
+        if (pose === null) continue
+        const drawn = { ...me, y: pose.y + pose.rows.length / 2 }
+        const strange = [...pose.rows.join('')].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
+        if (pose.y % 2 !== 0 || pose.rows.length % 4 !== 0 || pose.rows.some(row => row.length !== 2 * FINE_BODY.wide) || strange.length > 0 || crowded(pose.rows).length > 0 || covers(drawn, talk, FINE_BODY)) wrong.push([beat, mood, me])
+      }
+    }, FINE_BODY)
+  }
+  expect(wrong.slice(0, 3)).toEqual([])
+  for (const kind of ['rise', 'stand', 'walk', 'leap', 'sit', 'nap']) expect([kind, kinds.has(kind)]).toEqual([kind, true])
+})
+
+test('the fine Krux shows what he does: he steps, sits lower, shuts his eyes and pulls his legs up', () => {
+  const at = (act: Walker['act'], x = 4, mood: 'calm' | 'grumpy' | 'proud' = 'calm') => finePoseOf({ ...firstWalker(0), x, y: 28, act }, mood, 10)!
+  const drawn = (...args: Parameters<typeof at>) => at(...args).rows.join('\n')
+  const stand = at({ kind: 'stand', until: 99 })
+  expect([stand.y, stand.rows.length]).toEqual([28 - FINE_BODY.tall, 2 * FINE_BODY.tall])
+  expect(drawn({ kind: 'walk', to: 20 }, 4)).not.toBe(drawn({ kind: 'walk', to: 20 }, 5))
+  expect(at({ kind: 'sit', until: 99 }).rows.length).toBe(12)
+  expect(drawn({ kind: 'sit', until: 99 })).toContain('r')
+  expect(drawn({ kind: 'nap', until: 99 })).not.toContain('r')
+  expect(drawn({ kind: 'nap', until: 99 }, 4, 'proud')).not.toContain('y')
+  expect(drawn({ kind: 'sit', until: 99 }, 4, 'proud')).not.toContain('r')
+  expect(drawn({ kind: 'sit', until: 99 }, 4, 'grumpy')).not.toBe(drawn({ kind: 'sit', until: 99 }))
+  expect(at({ kind: 'hop', at: 8 }).y).toBe(stand.y - 4)
+  // Wyrasta od czubka głowy i tak samo znika, zawsze stopami na linijce.
+  expect([10, 8, 6, 4].map(from => at({ kind: 'rise', at: from }).rows.length)).toEqual([4, 8, 12, 16])
+  expect([10, 9, 8].map(from => at({ kind: 'sink', at: from }).rows.length)).toEqual([12, 8, 4])
+})
+
+test('only a terminal with octants draws the fine Krux on the talk', () => {
+  const draw = (octants: boolean, fine: boolean) => {
+    const surface = { ...headless(), isMotionReduced: false, onPointer: () => {} }
+    surface.state = { me: { ...firstWalker(0), x: 4, y: 28, act: { kind: 'stand', until: 99 } }, beat: 1, told: false, waits: false }
+    const props: SpacerProps = { mood: 'calm', outing: 0, fine, octants, waits: false }
+    return JSON.stringify(drawHeadless(Spacer as unknown as (props: SpacerProps, surface: never) => unknown, props, surface))
+  }
+  // Oktanty z bloku Unicode 16, których dawny rysunek nie ma.
+  const hasOctants = (tree: string) => /[\u{1CD00}-\u{1CDE5}]/u.test(tree)
+  expect([draw(true, false), draw(false, false), draw(false, true)].map(hasOctants)).toEqual([true, false, false])
 })
 
 test('a short break between two turns does not bring him out', () => {

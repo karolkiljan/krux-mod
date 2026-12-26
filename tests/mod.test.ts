@@ -2236,6 +2236,7 @@ test('in Ghostty the fine Krux leaves the forge before the one on the ladders sh
     expect([i, emptied, seen.shaft]).not.toEqual([i, false, true])
   }
   expect((await where()).shaft).toBe(true)
+  expect((await shaftIn(under))!.octants).toBe(true)
   expect(((await band.find({ key: 'forge' }))!.props.props as ForgeProps).orcs).toEqual([])
   await under.redraw({ ...SHAFT.props, isWorking: true })
   expect((await where()).shaft).toBe(false)

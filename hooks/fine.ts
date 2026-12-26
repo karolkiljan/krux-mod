@@ -22,7 +22,7 @@ const LIFT = FINE_H - H * 2
 export const FINE_PALETTE: Readonly<Record<string, string>> = { 1: '#83c653', 2: '#417a29', 3: '#1f3312' }
 
 type Look = 'mid' | 'left' | 'right' | 'shut'
-type Head = { look: Look; eye: 'r' | 'y'; frown: boolean; mouth: 'shut' | 'slit' | 'open'; face: Face }
+export type Head = { look: Look; eye: 'r' | 'y'; frown: boolean; mouth: 'shut' | 'slit' | 'open'; face: Face }
 type Pose = Head & { low: boolean; feet: 'apart' | 'together'; arms: readonly [boolean, boolean] }
 
 // Lewe piksele oczu w wierszu głowy: źrenica i białko. Oko prosto to dwa piksele źrenicy.
@@ -43,7 +43,7 @@ const ORC_WIDE = 18
 
 // Głowa w dwóch pasmach komórek: niska czaszka z oczami i szeroka żuchwa z kłami. Tak samo na nogach,
 // w przykucu i na czworakach.
-function headRows({ look, eye, frown, mouth, face }: Head): string[] {
+export function headRows({ look, eye, frown, mouth, face }: Head): string[] {
   const helmet = face === 'Grom'
   const [temple, brow] = helmet ? ['SS', 'ssss'] : ['gg', 'gggg']
   // Blask na czubku gaśnie, gdy źrenica wchodzi do tej samej komórki.

@@ -8,7 +8,12 @@
 
 import type { Beneath, ClientModule, ClientSurface, RenderElement } from 'claude-code'
 import type { KruxMood } from '../types'
+import { fineStance } from './fine-walk'
+import type { FineStance } from './fine-walk'
+import { FINE_COLORS } from './fine-scene'
+import { CELL_H, octantRuns } from './octant'
 import { FRAME_MS, PALETTE, runsOf, walkerRows } from './sprites'
+import type { Run } from './sprites'
 
 export type SpacerProps = {
   mood: KruxMood
@@ -16,6 +21,8 @@ export type SpacerProps = {
   outing: number
   // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo półbloki mają tam przerwy.
   fine: boolean
+  // Terminal sam rysuje oktanty (`terminal.ts`): Krux jest drobny jak w kuźni, a przez to większy.
+  octants: boolean
   // Krux jest jeszcze w kuźni albo chodzi po szybie (`shaft.ts`): dwóch naraz nie ma, więc tu go nie widać.
   waits: boolean
 }
@@ -23,8 +30,10 @@ export type SpacerProps = {
 // Mniejsze płótno nie mieści orka z zapasem na skok.
 export const SPACER_MIN = { columns: 16, rows: 4 } as const
 
-// Piksel ma szerokość komórki i pół jej wysokości; `y` to dolna krawędź stóp.
-export const BODY = 6
+// Ile miejsca zajmuje Krux. Piksel ma szerokość komórki i pół jej wysokości; `y` to dolna krawędź stóp.
+export type Body = { wide: number; tall: number }
+export const BODY: Body = { wide: 6, tall: 6 }
+export const FINE_BODY: Body = { wide: 8, tall: 8 }
 const REACH_X = 18
 const REACH_UP = 10
 // Ile pikseli linijka może uciec w górę naraz, żeby Krux pojechał razem z nią.
@@ -42,7 +51,7 @@ const SULK_FRAMES = 100
 export type Spot = { x: number; y: number }
 // Odcinek, na którym Krux może stać: lewa krawędź ciała od `from` do `to`.
 export type Ledge = { y: number; from: number; to: number }
-export type World = { ledges: readonly Ledge[]; blocked: (x: number, y: number) => boolean }
+export type World = { body: Body; ledges: readonly Ledge[]; blocked: (x: number, y: number) => boolean }
 
 type Act =
   | { kind: 'hide'; until: number }
@@ -74,7 +83,7 @@ function isGap(shape: Beneath, beneath: readonly Beneath[], columns: number): bo
   return edge.some(one => one.y + one.rows === shape.y) !== edge.some(one => one.y === shape.y + 1)
 }
 
-export function worldOf(beneath: readonly Beneath[], columns: number, rows: number): World {
+export function worldOf(beneath: readonly Beneath[], columns: number, rows: number, body: Body = BODY): World {
   const wide = Math.max(0, Math.floor(columns))
   const tall = Math.max(0, Math.floor(rows * 2))
   const cells = new Uint8Array(wide * tall)
@@ -86,10 +95,10 @@ export function worldOf(beneath: readonly Beneath[], columns: number, rows: numb
   }
   const blocked = (x: number, y: number) => x < 0 || x >= wide || y < 0 || (y < tall && cells[y * wide + x] === 1)
   const ledges: Ledge[] = []
-  for (let y = BODY; y <= tall; y += 1) {
+  for (let y = body.tall; y <= tall; y += 1) {
     let from = -1
-    for (let x = 0; x <= wide - BODY + 1; x += 1) {
-      const stands = x <= wide - BODY && holds(blocked, x, y, tall) && isClear(blocked, x, y)
+    for (let x = 0; x <= wide - body.wide + 1; x += 1) {
+      const stands = x <= wide - body.wide && holds(blocked, x, y, tall, body) && isClear(blocked, x, y, body)
       if (stands && from < 0) from = x
       if (!stands && from >= 0) {
         ledges.push({ y, from, to: x - 1 })
@@ -97,19 +106,19 @@ export function worldOf(beneath: readonly Beneath[], columns: number, rows: numb
       }
     }
   }
-  return { ledges, blocked }
+  return { body, ledges, blocked }
 }
 
 // Podparcie: dół płótna albo coś pod co najmniej połową stóp.
-function holds(blocked: World['blocked'], x: number, y: number, tall: number): boolean {
+function holds(blocked: World['blocked'], x: number, y: number, tall: number, { wide }: Body): boolean {
   if (y === tall) return true
   let under = 0
-  for (let dx = 0; dx < BODY; dx += 1) if (blocked(x + dx, y)) under += 1
-  return under * 2 >= BODY
+  for (let dx = 0; dx < wide; dx += 1) if (blocked(x + dx, y)) under += 1
+  return under * 2 >= wide
 }
 
-function isClear(blocked: World['blocked'], x: number, y: number): boolean {
-  for (let dy = 1; dy <= BODY; dy += 1) for (let dx = 0; dx < BODY; dx += 1) if (blocked(x + dx, y - dy)) return false
+function isClear(blocked: World['blocked'], x: number, y: number, { wide, tall }: Body): boolean {
+  for (let dy = 1; dy <= tall; dy += 1) for (let dx = 0; dx < wide; dx += 1) if (blocked(x + dx, y - dy)) return false
   return true
 }
 
@@ -147,7 +156,7 @@ function isOpenLeap(world: World, act: Act): boolean {
   if (act.kind !== 'leap') return false
   for (let i = 1; i < act.length; i += 1) {
     const { x, y } = flight(act.from, act.to, i / act.length)
-    for (let dy = 1; dy <= BODY; dy += 1) for (let dx = 0; dx < BODY; dx += 1) if (y - dy >= 0 && world.blocked(x + dx, y - dy)) return false
+    for (let dy = 1; dy <= world.body.tall; dy += 1) for (let dx = 0; dx < world.body.wide; dx += 1) if (y - dy >= 0 && world.blocked(x + dx, y - dy)) return false
   }
   return true
 }
@@ -169,14 +178,14 @@ export function stepWalker(me: Walker, world: World, beat: number): Walker {
     const low = world.ledges.reduce((best, ledge) => (ledge.y > best.y || (ledge.y === best.y && ledge.to - ledge.from > best.to - best.from) ? ledge : best))
     return { ...me, x: low.from + Math.floor(chance(beat, 1) * (low.to - low.from + 1)), y: low.y, look: 'mid', pokes: 0, poked: false, act: { kind: 'rise', at: beat } }
   }
-  if (act.kind === 'sink') return beat - act.at < BODY / 2 ? { ...me } : { ...me, act: { kind: 'hide', until: beat + (me.pokes >= POKES ? SULK_FRAMES : 6) } }
+  if (act.kind === 'sink') return beat - act.at < world.body.tall / 2 ? { ...me } : { ...me, act: { kind: 'hide', until: beat + (me.pokes >= POKES ? SULK_FRAMES : 6) } }
   if (act.kind === 'leap') {
     if (beat - act.at < act.length) return { ...me, ...flight(act.from, act.to, (beat - act.at) / act.length) }
     return { ...me, ...act.to, act: { kind: 'stand', until: beat + 3 } }
   }
   // Grunt spod nóg: linijka przewinęła się w górę, zniknęła albo tekst wszedł na Kruxa.
   if (ledgeAt(world, me) === undefined) return { ...me, ...rescue(me, world, beat) }
-  if (act.kind === 'rise') return beat - act.at < BODY ? { ...me } : { ...me, act: { kind: 'stand', until: beat + 6 } }
+  if (act.kind === 'rise') return beat - act.at < world.body.tall ? { ...me } : { ...me, act: { kind: 'stand', until: beat + 6 } }
   if (me.poked) {
     const pokes = me.pokes + 1
     return { ...me, poked: false, pokes, awake: beat, look: 'mid', act: pokes >= POKES ? { kind: 'sink', at: beat } : { kind: 'hop', at: beat } }
@@ -247,6 +256,21 @@ export function poseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
   return rows.length === 0 ? null : { rows, x: me.x, y: y - rows.length }
 }
 
+// Ten sam Krux w drobnych znakach: `rows` w drobnej siatce, `y` na siatce komórek. O pół komórki
+// drobna twarz się nie przesuwa, bo w komórce zebrałby się trzeci kolor.
+export function finePoseOf(me: Walker, mood: KruxMood, beat: number): Pose | null {
+  const { act } = me
+  if (act.kind === 'hide') return null
+  const age = 'at' in act ? beat - act.at : 0
+  const isAsleep = act.kind === 'nap'
+  const stance: FineStance = act.kind === 'sit' || isAsleep ? 'sit' : act.kind === 'leap' || act.kind === 'hop' ? 'leap' : act.kind === 'walk' && me.x % 2 !== 0 ? 'together' : 'apart'
+  let rows = fineStance(stance, { look: isAsleep ? 'shut' : me.look, eye: mood === 'proud' ? 'y' : 'r', frown: mood === 'grumpy' && !isAsleep, mouth: isAsleep ? 'slit' : 'shut' })
+  const y = act.kind === 'hop' ? me.y - ([0, 2, 4, 4, 2, 0][age] ?? 0) : me.y
+  if (act.kind === 'rise') rows = rows.slice(0, CELL_H * Math.ceil((age + 1) / 2))
+  if (act.kind === 'sink') rows = rows.slice(0, Math.max(0, rows.length - CELL_H * (age + 1)))
+  return rows.length === 0 ? null : { rows, x: me.x, y: 2 * Math.round((y - rows.length / 2) / 2) }
+}
+
 // `told`: ostatni meldunek o ograniczonym ruchu; przy `true` płótno jest puste i stoi. `waits`: jak w propsach.
 type SpacerState = { me: Walker; beat: number; told: boolean; waits: boolean }
 
@@ -275,36 +299,46 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
       const seen = JSON.stringify([surface.columns, surface.rows, surface.beneath])
       if (seen !== shapes) {
         shapes = seen
-        world = worldOf(surface.beneath, surface.columns, surface.rows)
+        world = worldOf(surface.beneath, surface.columns, surface.rows, props.octants ? FINE_BODY : BODY)
       }
       const me = stepWalker(now.me, world, beat)
       if (me !== now.me) surface.setState({ ...now, me, beat })
     })
   }
   if (isNews || state.waits !== props.waits) surface.setState({ ...state, told: surface.isMotionReduced, waits: props.waits })
-  const pose = surface.isMotionReduced || props.waits ? null : poseOf(state.me, props.mood, state.beat)
+  const pose = surface.isMotionReduced || props.waits ? null : (props.octants ? finePoseOf : poseOf)(state.me, props.mood, state.beat)
+  const body = props.octants ? FINE_BODY : BODY
   surface.onPointer(event => {
     const now = surface.state
     if (event.type !== 'down' || now === undefined || now.me.act.kind === 'hide') return
     const y = event.y * 2
-    if (event.x >= now.me.x - 1 && event.x <= now.me.x + BODY && y <= now.me.y + 1 && y >= now.me.y - BODY - 4) surface.setState({ ...now, me: { ...now.me, poked: true } })
+    if (event.x >= now.me.x - 1 && event.x <= now.me.x + body.wide && y <= now.me.y + 1 && y >= now.me.y - body.tall - 4) surface.setState({ ...now, me: { ...now.me, poked: true } })
   })
   const { Box } = surface.elements
-  return Box({ width: '100%', height: '100%', children: pose === null ? [] : [props.fine ? fineOrc(pose, surface) : cellOrc(pose, surface)] })
+  return Box({ width: '100%', height: '100%', children: pose === null ? [] : [props.fine ? deskOrc(pose, surface) : props.octants ? octantOrc(pose, surface) : cellOrc(pose, surface)] })
 }
 
 // Terminal: półbloki, więc rysunek zaczyna się na pełnej komórce.
-function cellOrc(pose: Pose, { elements: { Box, Text } }: ClientSurface<SpacerState>): RenderElement {
+function cellOrc(pose: Pose, surface: ClientSurface<SpacerState>): RenderElement {
   // Nad górną krawędzią płótna wiersze ucina sam rysunek: ujemnej komórki nie ma.
   const rows = pose.y < 0 ? pose.rows.slice(-pose.y) : pose.rows
   const y = Math.max(0, pose.y)
-  const grid = y % 2 === 0 ? rows : ['.'.repeat(BODY), ...rows]
+  const grid = y % 2 === 0 ? rows : ['.'.repeat(BODY.wide), ...rows]
+  return textOrc(runsOf(grid, 1), Math.floor(y / 2), pose.x, surface)
+}
+
+// Terminal z oktantami. W skoku tuż pod górną krawędzią płótna głowa wychodzi poza nie.
+function octantOrc(pose: Pose, surface: ClientSurface<SpacerState>): RenderElement {
+  return textOrc(octantRuns(pose.y < 0 ? pose.rows.slice(-pose.y * 2) : pose.rows, FINE_COLORS), Math.max(0, pose.y) / 2, pose.x, surface)
+}
+
+function textOrc(lines: readonly Run[][], top: number, left: number, { elements: { Box, Text } }: ClientSurface<SpacerState>): RenderElement {
   return Box({
     position: 'absolute',
-    top: Math.floor(y / 2),
-    left: pose.x,
+    top,
+    left,
     flexDirection: 'column',
-    children: runsOf(grid, 1).map(runs => Box({ flexDirection: 'row', height: 1, children: runs.map(run => Text({ ...(run.color ? { color: run.color } : {}), ...(run.backgroundColor ? { backgroundColor: run.backgroundColor } : {}), children: [run.text] })) })),
+    children: lines.map(runs => Box({ flexDirection: 'row', height: 1, children: runs.map(run => Text({ ...(run.color ? { color: run.color } : {}), ...(run.backgroundColor ? { backgroundColor: run.backgroundColor } : {}), children: [run.text] })) })),
   })
 }
 
@@ -327,12 +361,12 @@ export function blocksOf(rows: readonly string[]): { x: number; y: number; width
   return blocks
 }
 
-function fineOrc(pose: Pose, { elements: { Box } }: ClientSurface<SpacerState>): RenderElement {
+function deskOrc(pose: Pose, { elements: { Box } }: ClientSurface<SpacerState>): RenderElement {
   return Box({
     position: 'absolute',
     top: pose.y / 2,
     left: pose.x,
-    width: BODY,
+    width: BODY.wide,
     height: pose.rows.length / 2,
     children: blocksOf(pose.rows).map(block => Box({ position: 'absolute', top: block.y / 2, left: block.x, width: block.width, height: block.height / 2, backgroundColor: PALETTE[block.cell]! })),
   })
