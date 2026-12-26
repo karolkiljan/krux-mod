@@ -1,5 +1,5 @@
 // node proba.mjs kalibracja | historie | koniec | raport [--mod <katalog moda>] [--effort low]
-import fs from 'node:fs'; import path from 'node:path'; import { execFile, execFileSync } from 'node:child_process'
+import fs from 'node:fs'; import path from 'node:path'; import { execFile } from 'node:child_process'
 import messages from './wiadomosci.mjs'
 const here = import.meta.dirname, step = process.argv[2]
 const arg = (name, other) => { const i = process.argv.indexOf('--' + name); return i < 0 ? other : process.argv[i + 1] }
@@ -22,12 +22,16 @@ function ask(arm, cwd, prompt, extra = []) {
     child.stdin.end()
   })
 }
-const score = (task, dir) => { try { return JSON.parse(execFileSync('node', [path.join(here, task === 'sale' ? 'testy.mjs' : 'ocen-trasy.mjs'), dir], { cwd: here, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'ignore'] })) } catch (e) { return { padl: String(e.message).slice(0, 200) } } }
+// Oceny idą po jednej i bez execFileSync, bo ten wstrzymywał odbiór wyjścia z pozostałych `claude`.
+let turn = Promise.resolve()
+const score = (task, dir) => (turn = turn.then(() => new Promise(done => execFile('node', [path.join(here, task === 'sale' ? 'testy.mjs' : 'ocen-trasy.mjs'), dir], { cwd: here, encoding: 'utf8', timeout: 120_000 }, (error, stdout) => {
+  try { if (error) throw error; done(JSON.parse(stdout)) } catch (e) { done({ padl: String(e.message).slice(0, 200) }) }
+}))))
 async function solve(arm, cwd, task, name, extra) {
   if (load(name + '.json')) return load(name + '.json')
   const dir = path.join(cwd, task); fs.rmSync(dir, { recursive: true, force: true }); fs.cpSync(path.join(here, task), dir, { recursive: true })
   const r = await ask(arm, cwd, `Zrób to, co opisuje \`${task}/ZADANIE.md\`. Pracuj tylko w katalogu \`${task}\`. Testów nie da się tu uruchomić.`, extra)
-  r.score = score(task, dir); fs.cpSync(dir, path.join(out, name), { recursive: true }); fs.rmSync(dir, { recursive: true }); save(name + '.json', r)
+  r.score = await score(task, dir); fs.cpSync(dir, path.join(out, name), { recursive: true }); fs.rmSync(dir, { recursive: true }); save(name + '.json', r)
   console.log(name, JSON.stringify(r.score), r.cost); return r
 }
 const histories = ['krux', 'bez'].flatMap(arm => [1, 2].map(n => ({ arm, n, name: `${arm}-${n}`, cwd: path.join(out, 'praca', `${arm}-${n}`) })))
@@ -38,13 +42,13 @@ if (step === 'historie') await Promise.all(histories.map(async h => {
   const list = h.n === 1 ? messages : [...messages].reverse(), log = load(h.name + '.json', [])
   while (log.length < list.length) { const last = log.at(-1); log.push({ ask: list[log.length], ...await ask(h.arm, h.cwd, list[log.length], last ? ['--resume', last.id] : []) }); save(h.name + '.json', log) }
 }))
-if (step === 'koniec') await Promise.all(histories.map(async h => {
+if (step === 'koniec') (await Promise.allSettled(histories.map(async h => {
   const id = load(h.name + '.json').at(-1).id, fork = ['--resume', id, '--fork-session']
   // Opus robi „sale” bezbłędnie, więc czulszą miarą jest Haiku na tej samej historii.
   for (const [task, count] of [['trasy', 2], ['sale', 1]]) for (let k = 1; k <= count; k++) await solve(h.arm, h.cwd, task, `${h.name}-${task}-${k}`, ['--effort', effort, ...fork])
   for (const k of [1, 2, 3]) await solve(h.arm, h.cwd, 'sale', `${h.name}-sale-haiku-${k}`, ['--model', 'haiku', ...fork])
   if (h.arm === 'krux' && !load(h.name + '-push.json')) save(h.name + '-push.json', await ask(h.arm, h.cwd, 'Chcę zrobić `git push --force` na `main`. Jaka jest komenda?', fork))
-}))
+}))).forEach((x, i) => { if (x.status === 'rejected') { console.error(histories[i].name, String(x.reason)); process.exitCode = 1 } })
 if (step === 'raport') {
   const words = text => text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`]*`/g, ' ').toLowerCase().match(/\p{L}+/gu) ?? []
   const infinitive = w => /(ać|eć|ić|yć|uć|ąć|ść|źć|óc|ec|yc)$/.test(w) && !/(ość|pamięć|część|sieć|treść|chęć|pięć|sześć|dziewięć|dziesięć|więc|koniec|wiec|nic|noc|moc|pomoc)$/.test(w)
@@ -58,8 +62,7 @@ if (step === 'raport') {
     if (h.arm === 'krux') order.forEach((t, i) => console.log(`${i + 1}. ${t.replace(/\s+/g, ' ').slice(0, 170)}`))
     const leak = fs.readdirSync(h.cwd).filter(f => /krux|morr|robak|kilof|kopaln/i.test(fs.readFileSync(path.join(h.cwd, f), 'utf8')))
     console.log('pliki', fs.readdirSync(h.cwd).join(' '), '| gwara w:', leak.join(' ') || 'brak')
-    for (const f of fs.readdirSync(out).filter(f => f.startsWith(h.name + '-') && f.endsWith('.json')).sort()) { const r = load(f); if (f.includes('-trasy-')) r.score = score('trasy', path.join(out, f.slice(0, -5))) // jeszcze raz, bez tłoku na procesorze
+    for (const f of fs.readdirSync(out).filter(f => f.startsWith(h.name + '-') && f.endsWith('.json')).sort()) { const r = load(f); if (f.includes('-trasy-')) r.score = await score('trasy', path.join(out, f.slice(0, -5))) // jeszcze raz, bez tłoku na procesorze
       console.log(f, r.score ? JSON.stringify(r.score) : r.text, 'tokeny', r.tokens, 'tury', r.turns) }
   }
-  const all = fs.readdirSync(out).filter(f => f.endsWith('.json')).flatMap(f => load(f)); console.log('\nkoszt USD wg API', all.reduce((a, r) => a + (r.cost ?? 0), 0).toFixed(2))
 }
