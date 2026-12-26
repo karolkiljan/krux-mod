@@ -10,9 +10,11 @@ import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
 import { EMPTY_LORE, recordTool } from './lore'
+import { MATE_VOICE } from './mate-voice'
 import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
 import { MORRA_COLOR } from './palette'
+import { MODE_CELL, NAME_COLUMNS, PAIR_GAP, PANE_HELP, TRADE_COLUMNS, panePlan } from './pane'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
 import type { ShaftProps } from './shaft'
@@ -56,15 +58,9 @@ const MINE_PANE = 'kopalnia'
 const MINE_COLUMNS = 56
 // Kopalnia na Desktopie: tyle komórek mieści panel bez zmniejszania pikseli.
 const MINE_DESK = { columns: 80, rows: 30 }
-// Panel `/krux` w wierszach: rysunek w skali 1 albo 2 (po 3 wiersze) i reszta z przerwami (nagłówek
-// trybów, nagłówek hordy, linia pomocy). O `PANE_ROWS` panel prosi silnik; bez tego pod rozmową
-// dostaje jedną trzecią wysokości, czyli sam rysunek.
+// O tyle wierszy panel `/krux` prosi silnik; bez tego pod rozmową dostaje jedną trzecią wysokości,
+// czyli sam rysunek.
 const PANE_ROWS = 21
-const PANE_FIXED = 5
-// Komórka przycisku trybu w panelu `/krux`: najdłuższy „2: animacje: off” i oddech.
-const MODE_CELL = 18
-// Komórka kumpla w dwóch kolumnach hordy: imię i najdłuższy fach.
-const HORDE_CELL = 34
 // Tabliczki, kreska bloków, pas i płótno kuźni liczą siatkę znaków terminala:
 // pusty wiersz nad wiadomością, piksele z półbloków. Desktop rysuje je krzywo
 // (tabliczka na tekście, piksele z przerwami), więc stoją tylko w terminalu.
@@ -1076,21 +1072,15 @@ export const register: Register = on => {
           $.ui.toast(userLine(mode, isOn))
         },
       })
-    // Tryby i horda mają pierwszeństwo przed rysunkiem: w niskim panelu horda staje w dwóch
-    // kolumnach, rysunek maleje, a potem znika.
-    const buttonRows = Math.ceil(MODES.length / Math.max(1, Math.floor((e.props.bodyColumns + 1) / (MODE_CELL + 1))))
-    const isRoomy = e.props.bodyColumns >= 2 * HORDE_CELL + 2
-    const spare = (hordeRows: number) => e.props.scroll.bodyRows - PANE_FIXED - buttonRows - hordeRows
-    const isPaired = isRoomy && spare(MATES.length) < 4
-    const left = spare(isPaired ? Math.ceil(MATES.length / 2) : MATES.length)
-    const scale = left >= 7 && e.props.bodyColumns >= forgeColumns('pane', 2) + 2 ? 2 : 1
+    const plan = panePlan(e.props.bodyColumns, e.props.scroll.bodyRows)
+    const scale = plan.scale === 2 ? 2 : 1
     // Ogień czuje robotę: pełny w turze, żar w spoczynku, dym, gdy Krux zły po smrodzie.
     const heat = mood === 'grumpy' ? 'smoke' : isWorking ? 'blaze' : 'ember'
     const smithy: ForgeProps = { variant: 'pane', scale, still: isStill, rest: false, slots: 1, heat, bubbleRows: false, orcs: [{ key: 'krux', face: 'Krux', scene: 'hammer', mood }], bubble: null }
     const art =
       e.surface === DESK_SURFACE && 'Svg' in table
         ? [table.Svg({ ...(await deskArt($, `pane:${e.requestId}`, Forge, { ...smithy, scale: 1 }, 'Krux kuć przy palenisku')) })]
-        : e.surface === GRID_SURFACE && 'Client' in table && !faulted.has('forge.ts') && left >= 4 && e.props.bodyColumns >= forgeColumns('pane', 1)
+        : e.surface === GRID_SURFACE && 'Client' in table && !faulted.has('forge.ts') && plan.scale > 0
           ? [
               table.Client({
                 key: `forge-pane-${scale}-${isStill ? 'still' : 'live'}`,
@@ -1124,21 +1114,26 @@ export const register: Register = on => {
           children: [
             Text({ bold: true, children: ['Horda'] }),
             Box({
-              flexDirection: isPaired ? 'row' : 'column',
-              ...(isPaired ? { flexWrap: 'wrap' as const, columnGap: 2 } : {}),
-              children: MATES.map(mate =>
-                Box({
+              flexDirection: plan.isPaired ? 'row' : 'column',
+              ...(plan.isPaired ? { flexWrap: 'wrap' as const, columnGap: PAIR_GAP } : {}),
+              children: MATES.map(mate => {
+                const trade = Text({ dimColor: true, wrap: 'truncate-end', children: [ROSTER[mate].trade.padEnd(plan.motto === 'beside' ? TRADE_COLUMNS : 0)] })
+                const motto = Text({ wrap: 'truncate-end', children: [MATE_VOICE[mate].motto] })
+                return Box({
                   key: `orc-${mate}`,
                   flexDirection: 'row',
                   columnGap: 1,
-                  ...(isPaired ? { width: HORDE_CELL } : {}),
-                  children: [Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(6)] }), Text({ dimColor: true, wrap: 'truncate-end', children: [ROSTER[mate].trade] })],
-                }),
-              ),
+                  ...(plan.isPaired ? { width: plan.cell } : {}),
+                  children: [
+                    Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(NAME_COLUMNS)] }),
+                    ...(plan.motto === 'beside' ? [trade, motto] : plan.motto === 'below' ? [Box({ flexDirection: 'column', children: [trade, motto] })] : [trade]),
+                  ],
+                })
+              }),
             }),
           ],
         }),
-        Text({ dimColor: true, children: [`1–${MODES.length} przełączają · Esc zamyka · /krux kopalnia`] }),
+        Text({ dimColor: true, children: [PANE_HELP] }),
       ],
     })
   })

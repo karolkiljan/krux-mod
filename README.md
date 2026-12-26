@@ -54,7 +54,7 @@ Bez `on`/`off` komenda odwraca tryb. `/krux` działa także w trakcie tury i nie
 ## Co widać
 
 - **Kowal nad promptem.** Scena idzie za robotą: przy edycji Krux kuje, przy szukaniu świeci pochodnią, przy czytaniu rozwija zwój, do sieci, na serwer, na GitHuba i do innego agenta wysyła kruka, stronę w przeglądarce ogląda przez lunetę, przy testach robi próbę stali, przy commicie bije pieczęć, przy budowaniu dmie w piec, a gdy Claude tylko na coś czeka, siada z kuflem albo fajką. Komenda w powłoce ma tę samą scenę co narzędzie od tej samej roboty. Podpis obok mówi, nad czym idzie robota: plik, szukane słowo, tytuł commita. Sprzęt wisi na ścianie: Krux po niego idzie i go odnosi. W terminalu Ghostty (od 1.2) cała kuźnia jest narysowana drobniej; w innych terminalach, w Orca i w tmuxie zostaje zwykły rysunek.
-- **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa, a na koniec rzuca mu zwój. W wolnej chwili kumple wpadają na kufel, grają w kości albo kłócą się o robotę.
+- **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa i gada po swojemu, a na koniec rzuca mu zwój. W wolnej chwili kumple wpadają na kufel, grają w kości albo kłócą się o robotę.
 - **Reakcje.** Zielone testy, czerwone testy, commit czy padłe budowanie zmieniają miny i ruch orków. Dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi; po robocie nikt nic nie komentuje.
 - **Rozmowa.** W terminalu tabliczki `⚒ Krux` i `Morra` (Morra to Ty) oraz kreska przy odpowiedzi, zielona po zielonych testach i czerwona po padłych. Spinner i linia na końcu tury mówią po orkowemu („Klepano for 5s”), nową sesję wita Krux zamiast maskotki, a puste pole podpowiada przykład.
 - **Kopalnia.** Na Desktopie pełny rysunek za rozmową, z dźwiękiem kuźni i iskrami po kliknięciu w tło. W terminalu przygaszone stemple, lampa i okruchy skały, tylko tam, gdzie ekran jest pusty (motyw `auto` liczy się jako ciemny), a cały żywy przekrój w panelu `/krux kopalnia`, na Desktopie też. Wszędzie ogień rośnie przy robocie, czerwone testy sypią pyłem, a złota ruda znaczy, że Krux dumny.
@@ -73,6 +73,19 @@ Trzech kumpli ma własny typ subagenta, więc Krux może ich naprawdę wysłać:
 | Młot | `krux-mod:mlot` | testy, budowanie i lint z długim wyjściem | Haiku |
 
 Żaden z nich nie ma narzędzi edycji. Grom (kuźnia), Ochra (frontend) i Lont (rozbiórka) wychodzą na scenę, gdy opis zwykłego subagenta zaczyna się od ich imienia. Kiedy wołać kogo, mówi skill `krux-mod:krux-horda`, który model ładuje sam, gdy go potrzebuje.
+
+Każdy ma swój charakter i swoją gadkę:
+
+| Kumpel | Jaki jest | Dymek przy robocie |
+|---|---|---|
+| Niuch | nerwowy, szepcze i węszy | „Niuch, niuch… useCart” |
+| Grom | ryczy i chce wszystko kuć od nowa | „ŁUP! Kuć api.ts” |
+| Piryt | zrzędzi i wszędzie szuka rysy | „Phi. Czytać cart.ts” |
+| Ochra | zdrabnia i pilnuje równych brzegów | „Pędzelkiem ciach Button.tsx” |
+| Młot | liczy na głos i nie wierzy na słowo | „Raz. Dwa. Próba npm test” |
+| Lont | chichocze, a przed hukiem mierzy trzy razy | „Miara, miara, bum rm -rf dist” |
+
+Gadkę widać w dymkach przy robocie i w spisie hordy w panelu `/krux`, gdy jest na nią miejsce, a w rozmowie Krux oddaje ją jednym zdaniem i dalej sam podaje fakty z meldunku. Prompty, zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
 
 ## Orca
 

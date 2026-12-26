@@ -1,6 +1,6 @@
 // Humory hordy i dymki nad orkami. Czyste funkcje: stan trzyma register.ts.
-// Dymek wisi tylko w trakcie roboty i mówi, co kto robi: krok wysłanego kumpla albo myśl
-// Kruxa. Po robocie orkowie milczą: wynik widać po minach i ruchu.
+// Dymek wisi tylko w trakcie roboty i mówi, co kto robi: krok wysłanego kumpla (słowa bierze
+// z `mate-voice.ts`) albo myśl Kruxa. Po robocie orkowie milczą: wynik widać po minach i ruchu.
 
 import type { KruxActivity, KruxBubble, KruxEvent, KruxLore, KruxMate, KruxMood, KruxMoods } from '../types'
 import { MATES, ROSTER } from './roster'
@@ -79,12 +79,6 @@ export function mateIn(...texts: string[]): KruxMate | null {
     if (best) return best.mate
   }
   return null
-}
-
-// Krok wysłanego kumpla: opis narzędzia bez „Krux” na początku.
-export function mateStep(doing: KruxActivity): string {
-  const verb = doing.verb.replace(/^Krux /u, '')
-  return doing.target ? `${verb} ${doing.target}` : verb
 }
 
 function flavor(text: string, mood: KruxMood): string {
