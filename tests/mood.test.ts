@@ -29,8 +29,10 @@ test('a build fails by its output too, and lint warnings alone are no failure', 
   const build = (command: string, text: string) => recordTool(EMPTY_LORE, 'Bash', { command }, false, text).event
   // `| head` zjada kod wyjścia; błąd w wyjściu dalej znaczy, że stal pękła.
   expect(build('npx tsc -p . 2>&1 | head', 'a.ts(1,1): error TS2304: x')).toBe('build-fail')
-  expect(build('npx eslint . | tail', '✖ 3 problems (0 errors, 3 warnings)')).toBe('build-pass')
   expect(build('npx eslint . --max-warnings 0 | tail', 'ESLint found too many warnings (maximum: 0).')).toBe('build-fail')
+  // Same ostrzeżenia to nie porażka, ale zieleń daje dopiero kod samego lintera.
+  const warnings = '✖ 3 problems (0 errors, 3 warnings)'
+  expect([build('npx eslint .', warnings), build('npx eslint . | tail', warnings), build('npx eslint . > log; echo "exit $?"; cat log', `exit 0\n${warnings}`)]).toEqual(['build-pass', null, 'build-pass'])
 })
 
 test('a failed look around is no cave-in: grep without hits, git diff with exit 1', async () => {
@@ -95,6 +97,25 @@ test('failures in the output turn a zero exit red, whatever the exit code of the
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, false, ' 4 pass\n 0 fail').event).toBe('test-pass')
 })
 
+// Kreska kłamała: porażkę uciął filtr albo zabrał plik, a zero oddała ostatnia komenda.
+test('a run whose exit code got lost is unclear: no event, whatever green words are left', async () => {
+  const bash = (command: string, text: string, isError = false) => recordTool(EMPTY_LORE, 'Bash', { command }, isError, text)
+  for (const [command, text] of [
+    ['npm test 2>&1 | tail -3', 'ℹ skipped 0\nℹ todo 0\nℹ duration_ms 79.5'],
+    ['npx playwright test | tail -1', '  5 passed (299ms)'],
+    ['npx jest | grep Tests', 'Tests:       5 passed, 5 total'],
+    ['cargo test --no-fail-fast | grep "test result" | tail -1', 'test result: ok. 1 passed; 0 failed; 0 ignored'],
+    ['npm test > log 2>&1; tail -2 log', '586 pass\n0 fail'],
+    ['npm test; git status --short', ''],
+  ] as const) expect([command, bash(command, text)]).toEqual([command, { ...NOTHING, unclear: 'test' }])
+  for (const command of ['make | tail -1', 'npm run build | tail -3', 'npx tsc -p . | head']) expect([command, bash(command, '✓ built in 12ms')]).toEqual([command, { ...NOTHING, unclear: 'build' }])
+  // Cudzy kod 1 to też nie są czerwone testy.
+  expect(bash('npm test > log; grep -c FAIL log', `${EXIT}\n0`, true)).toEqual({ ...NOTHING, unclear: 'test' })
+  // Kod, który komenda sama wypisuje, mówi prawdę w obie strony.
+  const logged = 'npm test > log 2>&1; echo "exit $?"; tail -1 log'
+  expect([bash(logged, 'exit 0\nDone.').event, bash(logged, 'exit 1\nDone.').event]).toEqual(['test-pass', 'test-fail'])
+})
+
 // Scena poznaje testy także w pętli i w `if`, ale kod wyjścia nic tam o nich nie mówi.
 test('tests and builds in a loop or a condition turn red by the output and never green', async () => {
   const seen = (command: string, text: string, isError = false) => recordTool(EMPTY_LORE, 'Bash', { command }, isError, isError ? `${EXIT}\n${text}` : text).event
@@ -109,7 +130,7 @@ test('tests and builds in a loop or a condition turn red by the output and never
   // RuboCop za filtrem: kod zjada `tail`, ale wykroczenia widać.
   const cop = 'bundle exec rubocop | tail -3'
   expect([seen(cop, '5 files inspected, 2 offenses detected'), seen(cop, '5 files inspected, 12 offenses detected, 2 offenses corrected')]).toEqual(['build-fail', 'build-fail'])
-  expect([seen(cop, '5 files inspected, 2 offenses detected, 2 offenses corrected'), seen(cop, '5 files inspected, no offenses detected')]).toEqual(['build-pass', 'build-pass'])
+  expect([seen(cop, '5 files inspected, 2 offenses detected, 2 offenses corrected'), seen(cop, '5 files inspected, no offenses detected')]).toEqual([null, null])
   // Kontroli składni wierzy się tylko po awarii: jej błędu w uciętym wyjściu nikt by nie poznał.
   expect([seen('node --check a.mjs; echo ok', 'SyntaxError: x'), seen('node --check a.mjs', 'SyntaxError: x', true)]).toEqual([null, 'zawał'])
 })
@@ -195,7 +216,7 @@ test('a refused command moves nobody, and a chain the engine calls read-only is 
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'python3 show.py' }, true, EXIT, undefined, true)).toEqual(NOTHING)
   expect(recordTool(EMPTY_LORE, 'Bash', { command: 'python3 show.py' }, true, EXIT).event).toBe('zawał')
   // Zielone testy i kod 1 innej komendy: ani smród, ani duma.
-  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test; grep -c x a' }, true, `${EXIT}\n5 pass\n0 fail`)).toEqual(NOTHING)
+  expect(recordTool(EMPTY_LORE, 'Bash', { command: 'npm test; grep -c x a' }, true, `${EXIT}\n5 pass\n0 fail`)).toEqual({ ...NOTHING, unclear: 'test' })
 })
 
 test('after the work nobody comments: no bubble at rest, whatever happened before', async () => {

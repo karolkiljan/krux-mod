@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElement, Timer } from 'claude-code'
 
-import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
+import type { KruxActivity, KruxLore, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
@@ -9,7 +9,7 @@ import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
-import { EMPTY_LORE, recordTool } from './lore'
+import { EMPTY_LORE, recordTool, type Recorded } from './lore'
 import { MATE_VOICE } from './mate-voice'
 import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
@@ -328,33 +328,29 @@ function watchCrew($: EngineInterface): void {
   })
 }
 
-// Wynik narzędzia na scenie: zdarzenie zmienia miny i daje orkowi znak do ruchu. Kronika liczy
-// tylko robotę Kruxa; wynik kumpla rusza jego minę i jego samego.
+// Wynik narzędzia na scenie: zdarzenie zmienia miny i daje orkowi znak do ruchu, a niepewny wynik
+// (`unclear`) zdejmuje ślad po dawnym. Kronika liczy tylko robotę Kruxa; wynik kumpla rusza jego minę
+// i jego samego.
 async function afterTool($: EngineInterface, agentId: string | undefined, tool: string, input: Record<string, unknown>, isError: boolean, text: string, result: unknown, isReadOnly: boolean): Promise<void> {
-  let event: KruxEvent | null = null
+  let seen: Recorded = { lore: EMPTY_LORE, event: null }
+  const record = (before: KruxLore) => (seen = recordTool(before, tool, input, isError, text, result, isReadOnly)).lore
+  // Kronika liczona w środku `update`: równoległe narzędzia nie gubią sobie zapisów.
+  if (agentId === undefined) await update($, lore, record)
+  else record(EMPTY_LORE)
+  const { event, unclear, lore: after } = seen
   if (agentId === undefined) {
-    // Kronika liczona w środku `update`: równoległe narzędzia nie gubią sobie zapisów.
-    let after = EMPTY_LORE
-    await update($, lore, before => {
-      const seen = recordTool(before, tool, input, isError, text, result, isReadOnly)
-      event = seen.event
-      after = seen.lore
-      return after
-    })
-    await update($, moods, now => (event === null ? moodsTick(now) : moodsAfter(event, after)))
+    await update($, moods, now => (event !== null ? moodsAfter(event, after) : unclear === undefined ? moodsTick(now) : CALM))
     if (event !== null) isEventful = true
     await crewStep($, { kind: 'own-tool', event })
   } else {
-    event = recordTool(EMPTY_LORE, tool, input, isError, text, result, isReadOnly).event
     const mate = (await read($, crew)).members.find(one => one.agentId === agentId)?.mate
+    if (mate && (event !== null || unclear !== undefined)) await update($, moods, now => mateMoodAfter(now, mate, event))
     if (event !== null && mate !== undefined) {
-      const kind = event
       isEventful = true
-      if (mate !== null) await update($, moods, now => mateMoodAfter(now, mate, kind))
       await crewStep($, { kind: 'mate-event', agentId, event })
     }
   }
-  if (event === 'test-pass' || event === 'test-fail') await update($, red, () => event === 'test-fail')
+  if (event === 'test-pass' || event === 'test-fail' || unclear === 'test') await update($, red, () => event === 'test-fail')
   if (event !== null) $.clock.after(EVENT_HOLD_MS, () => void crewStep($, { kind: 'expire' }))
 }
 

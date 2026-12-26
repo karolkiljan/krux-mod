@@ -1658,6 +1658,10 @@ test('the reply edge takes the colour of the event: red after a failed run, gree
   extras.toolReply = { result: null, isError: true, text: 'Permission to use Bash with command npm test has been denied.' }
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(await edgeOf('refused')).toEqual([OK_COLOR])
+  // `| tail` zjada kod testów, więc nikt nie wie, jak się skończyły: kreska wraca do koloru Kruxa.
+  extras.toolReply = { result: { exitCode: 0 }, text: ' 5 pass\n 0 fail' }
+  await $.tool.call({ tool: 'Bash', command: 'npm test | tail -2' })
+  expect(await edgeOf('cut')).toEqual([SPEAKER_COLOR.Krux])
   // Przerysowany dawny blok nie zmienia koloru razem z humorem.
   expect([await edgeOf('red'), await edgeOf('calm'), await edgeOf('old')]).toEqual([[ALARM_COLOR], [SPEAKER_COLOR.Krux], [SPEAKER_COLOR.Krux]])
 })
@@ -1906,6 +1910,34 @@ test('a test moved to the background by the engine leaves the red run red, for K
   extras.toolReply = { result: { exitCode: 0 }, text: '5 pass\n0 fail' }
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(red).toBe(false)
+})
+
+test('a run nobody knows the end of takes the old colour off and puts none on, for Krux and for a mate', async ($, on) => {
+  const state = stateOf(on)
+  const extras: Extras = { agents: [{ id: 'a1', status: 'running' }] }
+  engine(on, new Map(), extras)
+  await start($)
+  await $.turn.start({ text: 'testy', turnId: 't1' })
+  await $.agent.spawn(spawnOf({ prompt: 'Młot: testy', description: 'Młot' }))
+  const seen = () => [state('red'), state('mood')?.faces.Krux, state('mood')?.faces.Młot]
+  const failing = { result: { exitCode: 1 }, isError: true as const, text: 'Exit code 1\n1 fail\n0 pass' }
+  const cut = { result: { exitCode: 0 }, text: ' 5 pass\n 0 fail' }
+  const after = async (command: string, reply: Extras['toolReply'], agentId?: string) => {
+    extras.toolReply = reply
+    await $.tool.call(agentId === undefined ? { tool: 'Bash', command } : inLoop(agentId, { tool: 'Bash', command }))
+    return seen()
+  }
+  expect(await after('npm test', failing)).toEqual([true, 'grumpy', 'grumpy'])
+  expect(await after('npm test | tail -2', cut)).toEqual([false, 'calm', 'calm'])
+  expect(await after('git commit -m x', cut)).toEqual([false, 'proud', 'calm'])
+  expect(await after('npm test | tail -2', cut)).toEqual([false, 'calm', 'calm'])
+  // Niepewne budowanie zdejmuje minę, ale o testach nic nie mówi: kanarek po czerwonych dalej leży.
+  await after('npm test', failing)
+  expect(await after('npx tsc -p . | tail -2', cut)).toEqual([true, 'calm', 'calm'])
+  // Kumpel rusza tylko swoją minę i czerwień po testach.
+  await after('git commit -m x', cut)
+  expect(await after('npm test', failing, 'a1')).toEqual([true, 'proud', 'grumpy'])
+  expect(await after('npm test | tail -2', cut, 'a1')).toEqual([false, 'proud', 'calm'])
 })
 
 // Koniec długiej tury: powiadomienie albo toast, nigdy oba, i nigdy na drodze końca tury.

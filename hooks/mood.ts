@@ -52,8 +52,9 @@ export function moodsAfter(event: KruxEvent, lore: KruxLore): KruxMoods {
 const GRUMPY_EVENTS: ReadonlySet<KruxEvent> = new Set(['test-fail', 'build-fail', 'zawał'])
 
 // Wynik roboty wysłanego kumpla zmienia tylko jego minę: jego czerwone testy
-// marszczą jego brwi, a reszta sceny zostaje, jaka była.
-export function mateMoodAfter(moods: KruxMoods, mate: KruxMate, event: KruxEvent): KruxMoods {
+// marszczą jego brwi, a reszta sceny zostaje, jaka była. Niepewny wynik (`null`) tę minę zdejmuje.
+export function mateMoodAfter(moods: KruxMoods, mate: KruxMate, event: KruxEvent | null): KruxMoods {
+  if (event === null) return { ...moods, faces: { ...moods.faces, [mate]: 'calm' } }
   return { faces: { ...moods.faces, [mate]: GRUMPY_EVENTS.has(event) ? 'grumpy' : 'proud' }, fade: FADE_TOOLS }
 }
 

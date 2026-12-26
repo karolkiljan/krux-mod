@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { hasRun, isBackgroundToolCall, testRun } from '../hooks/outcome'
+import { endedWell, hasRun, isBackgroundToolCall, testRun } from '../hooks/outcome'
 
-const run = (output: string, isError = false) => testRun(output, isError) === 'pass'
+const run = (output: string, isError = false) => testRun(output, !isError) === 'pass'
 
 test('a call in the background has no result yet, whoever sent it there', () => {
   expect(isBackgroundToolCall('Bash', { command: 'npm test' })).toBe(false)
@@ -27,21 +27,45 @@ test('one red summary among many turns the run red, a nonzero exit alone does to
 // Kod 1 z innej komendy łańcucha (`npm test; grep -c x plik`): testy przeszły, ale łańcuch padł.
 test('a green summary behind a nonzero exit is neither red tests nor a reason for pride', () => {
   for (const output of ['586 pass\n0 fail\n0', 'ℹ pass 10\nℹ fail 0', 'Tests:       12 passed, 12 total', 'test result: ok. 4 passed; 0 failed; 0 ignored', 'Ran 3 tests in 0.010s\n\nOK', 'ok  \tpkg/a\t0.010s', 'ok  pkg/a (cached)', '3 examples, 0 failures', '1 doctest, 3 tests, 0 failures', 'BUILD SUCCESSFUL in 3s', '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0', 'Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds']) {
-    expect([output, testRun(`Exit code 1\n${output}`, true)]).toEqual([output, null])
+    expect([output, testRun(`Exit code 1\n${output}`, false)]).toEqual([output, null])
   }
-  expect(testRun('Exit code 1\n(fail) a > b\n 3 pass\n 1 fail', true)).toBe('fail')
+  expect(testRun('Exit code 1\n(fail) a > b\n 3 pass\n 1 fail', false)).toBe('fail')
   // Runner, który nie wstał, nie mówi nic zielonego.
-  expect(testRun('Exit code 1\nnpm error Missing script: "test"', true)).toBe('fail')
-  expect(testRun('Exit code 1\n0 pass\n0 fail', true)).toBe('fail')
+  expect(testRun('Exit code 1\nnpm error Missing script: "test"', false)).toBe('fail')
+  expect(testRun('Exit code 1\n0 pass\n0 fail', false)).toBe('fail')
 })
 
-// Pętla, `if` i funkcja mają własny kod: 0 także po padłych testach, 1 także po zielonych.
-test('when the exit code tells nothing about the tests, only a failure in the output counts', () => {
-  for (const isError of [false, true]) {
-    expect(testRun('', isError, false)).toBe(null)
-    expect(testRun('      Tests  6 passed (6)', isError, false)).toBe(null)
-    expect(testRun('run 1: 1\n(fail) a > b', isError, false)).toBe('fail')
-  }
+// Kod zginął w potoku, w pętli albo za następną komendą. Zielone słowa go nie zastąpią: tak samo wygląda
+// ucięte wyjście przebiegu, w którym coś padło (node z przerwanym testem, drugi pakiet w monorepo).
+test('without the exit code of the tests only a failure in the output counts, never a green summary', () => {
+  for (const output of ['', '      Tests  6 passed (6)', 'ℹ pass 9\nℹ fail 0', 'test result: ok. 1 passed; 0 failed; 0 ignored', '3 examples, 0 failures', '586 pass\n0 fail']) expect([output, testRun(output, null)]).toEqual([output, null])
+  expect(testRun('run 1: 1\n(fail) a > b', null)).toBe('fail')
+})
+
+test('the work ended well only when every run of it has a code and all of them are zero', () => {
+  for (const [command, output, isError, isGood] of [
+    ['npm test', '', false, true],
+    ['npm test', 'Exit code 1', true, false],
+    ['npm test && git push', '', false, true],
+    ['npm test | tail -3', '586 pass\n0 fail', false, null],
+    ['npm test; git status', 'Exit code 128', true, null],
+    ['', '', false, null],
+    [undefined, 'Exit code 1', true, null],
+    // Kod, który łańcuch sam wypisuje, wygrywa z kodem ostatniej komendy.
+    ['npm test > log 2>&1; echo "exit $?"; tail -2 log', 'exit 0\n586 pass\n0 fail', false, true],
+    ['npm test > log 2>&1; echo "exit $?"; tail -2 log', 'exit 1\n586 pass\n0 fail', false, false],
+    ['npm test > log 2>&1; echo "exit $?"; grep -c FAIL log', 'Exit code 1\nexit 0\n0', true, true],
+    // Nie widać go: wyjście ucięte.
+    ['npm test > log 2>&1; echo "exit $?"; cat log', '… 30000 characters truncated …', false, null],
+    // Dwa przebiegi: wystarczy jeden padły, a do zieleni trzeba obu kodów.
+    ['npx vitest run a; echo "a $?"; npx vitest run b', 'a 1', false, false],
+    ['npx vitest run a; echo "a $?"; npx vitest run b', 'a 0', false, true],
+    ['npx vitest run a | tail -3; npx vitest run b', '', false, null],
+    ['npx vitest run a | tail -3; npx vitest run b', 'Exit code 1', true, false],
+    // Ten sam wiersz po testach i po budowaniu: nie wiadomo, który jest czyj.
+    ['npm test > log; echo "exit $?"; npx tsc; echo "exit $?"', 'exit 0\nexit 2', false, null],
+    ['npm test > log; echo "exit $?"; npx tsc; echo "exit $?"', 'exit 0\nexit 0', false, true],
+  ] as const) expect([command, output, endedWell(command, output, isError)]).toEqual([command, output, isGood])
 })
 
 test('a command that was refused or stopped never ran', () => {
@@ -53,8 +77,9 @@ test('a command that was refused or stopped never ran', () => {
 
 test('padded output costs nothing: a wide table does not hold the tool result back', () => {
   const started = Date.now()
-  testRun(Array.from({ length: 15 }, () => `${' '.repeat(2000)}x`).join('\n'), false)
-  for (const filler of [' ', '1', '1.', '[1', '(1 ']) testRun(`FAIL a${filler.repeat(15_000)}x`, false)
+  testRun(Array.from({ length: 15 }, () => `${' '.repeat(2000)}x`).join('\n'), true)
+  for (const filler of [' ', '1', '1.', '[1', '(1 ']) testRun(`FAIL a${filler.repeat(15_000)}x`, true)
+  for (const filler of [' ', '\n', '1', '== ']) endedWell('npm test; echo "== $? =="', filler.repeat(50_000), false)
   expect(Date.now() - started).toBeLessThan(200)
 })
 
