@@ -4,7 +4,7 @@ import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElem
 import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
-import { CAPTION_COLUMNS, CAPTION_GAP, FINE_EXTRA, bandPlan } from './band'
+import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
 import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
@@ -78,7 +78,7 @@ const DESK_STALE = 14
 // Tura od tylu milisekund kończy się powiadomieniem albo toastem.
 const LONG_TURN_MS = 300_000
 // Dół okna terminala bez kopalni: kreska i pas (6 wierszy), pole wpisywania, stopka. Bez pasa
-// zostają samo pole i stopka. Drobny pas jest wyższy o `FINE_EXTRA`.
+// zostają samo pole i stopka.
 const FOOT_WITH_BAND = 14
 const FOOT_BARE = 7
 // Tryb `czat`: okienko zostawia wolną co szóstą kolumnę okna po stronie drugiego mówcy. Głowa Kruxa
@@ -1020,13 +1020,12 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     if (!('Client' in table)) return next(e)
     const { isStill, isOut } = await strollOn($, e, now, e.props.isWorking)
-    const withBand = FOOT_WITH_BAND + ((await isFine($)) ? FINE_EXTRA : 0)
-    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? withBand : FOOT_BARE
+    const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     const talk = e.viewport?.columns ?? e.props.columns
     const lane = Math.min(SHAFT_MAX_COLUMNS, chatGap(talk))
     // Zawsze z miejscem na pas: przy `kowal off` pas staje i znika co turę, a pomosty mają stać.
-    const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - withBand)
+    const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - FOOT_WITH_BAND)
     const hasShaft = now.persona && now.animacje && now.spacer && now.czat && lane >= SHAFT_MIN.columns && tall >= SHAFT_MIN.rows && !faulted.has('shaft.ts')
     if (!hasShaft) markShaft($, e.surface, false)
     const layers: RenderElement[] = []
@@ -1037,7 +1036,7 @@ export const register: Register = on => {
     if (hasShaft) {
       const props: ShaftProps = { columns: lane, rows: tall, mood: (await read($, moods)).faces.Krux, light: await read($, light), outing: turns, waits: !isOut || inForge.has(e.surface) || !shafts.has(e.surface) }
       const art = table.Client({ key: `shaft-${lane}x${tall}`, module: './shaft.ts', props, width: lane, height: tall })
-      layers.push(table.Box({ position: 'absolute', top: e.props.rows - withBand - tall, left: talk - lane, children: [art] }))
+      layers.push(table.Box({ position: 'absolute', top: e.props.rows - FOOT_WITH_BAND - tall, left: talk - lane, children: [art] }))
     }
     return layers.length === 0 ? next(e) : layers.length === 1 ? layers[0]! : table.Box({ children: layers })
   })

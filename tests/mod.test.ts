@@ -323,15 +323,16 @@ test('while Claude works, the smith hammers above the prompt and names the tool'
   expect(await ui.find({ key: 'forge' })).toBeDefined()
 })
 
-test('Ghostty gets the forge in fine signs, one row taller; Orca started from Ghostty and tmux keep the old one', async ($, on) => {
+test('Ghostty gets the forge in fine signs, no taller than before; Orca started from Ghostty and tmux keep the old one', async ($, on) => {
   const extras: Extras = {}
   engine(on, new Map(), extras)
   const ghostty = { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' }
-  for (const [env, height] of [[ghostty, 7], [{ ...ghostty, ORCA_APP_VERSION: '1.4.320' }, 6], [{ TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.5' }, 6], [{}, 6]] as const) {
+  for (const [env, fine] of [[ghostty, true], [{ ...ghostty, ORCA_APP_VERSION: '1.4.320' }, undefined], [{ TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.5' }, undefined], [{}, undefined]] as const) {
     extras.env = env
     await start($)
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect([env, (await ui.find({ key: 'forge' }))?.props.height]).toEqual([env, height])
+    const { height, props } = (await ui.find({ key: 'forge' }))!.props
+    expect([env, height, (props as ForgeProps).fine]).toEqual([env, 6, fine])
     await ui.unmount()
   }
 })
@@ -2177,17 +2178,6 @@ test('one Krux at a time also with the shaft: forge, then ladders, and the botto
   expect([await isOnTalk(), await isInShaft()]).toEqual([false, true])
 })
 
-// Drobny pas jest o wiersz wyższy, więc kopalnia i szyb kończą się o wiersz wyżej, a nie pod pasem.
-test('in Ghostty the mine and the shaft leave room for the taller band', async ($, on) => {
-  const extras: Extras = { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } }
-  engine(on, new Map(), extras)
-  await start($)
-  for (const mode of ['spacer on', 'czat on', 'tlo on']) await command($, mode)
-  const under = await $.ui.mount(SHAFT)
-  expect((await under.find({ key: 'underlay' }))!.props).toMatchObject({ height: 25, props: { foot: 15 } })
-  expect(await shaftIn(under)).toMatchObject({ left: 100, top: 0, rows: 25 })
-})
-
 test('in Ghostty the fine Krux leaves the forge before the one on the ladders shows up', async ($, on) => {
   const extras: Extras = { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } }
   const clock = engine(on, new Map(), extras)
@@ -2202,7 +2192,7 @@ test('in Ghostty the fine Krux leaves the forge before the one on the ladders sh
   const where = async () => ({ forge: await hasOrc(band, 'forge'), shaft: await hasOrc(under, (await shaftIn(under))!.key!) })
   await band.advance(FRAME_MS)
   await under.advance(FRAME_MS)
-  expect((await band.find({ key: 'forge' }))!.props.height).toBe(7)
+  expect(((await band.find({ key: 'forge' }))!.props.props as ForgeProps).fine).toBe(true)
   expect(await where()).toEqual({ forge: true, shaft: false })
   await band.redraw({ ...BAND.props, isWorking: false })
   await under.redraw({ ...SHAFT.props, isWorking: false })

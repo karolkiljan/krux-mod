@@ -6,7 +6,7 @@ import { bandPlan } from '../hooks/band'
 import type { BandInput } from '../hooks/band'
 import { FINE_H, FINE_PALETTE, FINE_W, fineFrame } from '../hooks/fine'
 import { fineHearth } from '../hooks/fine-hearth'
-import { FINE_COLORS, FINE_ROWS, fineFar, fineScene } from '../hooks/fine-scene'
+import { FINE_COLORS, FINE_ROWS, fineBubble, fineFar, fineScene, skullCells } from '../hooks/fine-scene'
 import { CALM } from '../hooks/mood'
 import { OCTANTS, crowded, enlarge, octantRuns, overlay } from '../hooks/octant'
 import { PALETTE } from '../hooks/palette'
@@ -137,15 +137,15 @@ test('an orc deep in the room shrinks with the depth and keeps its apron and its
   expect(fineFar(['j', 'h', 'h'])).toBe(null)
 })
 
-test('the fine room stands on seven rows, the corridor on the same floor as the orcs', async () => {
+test('the fine room keeps the six rows of the old one, the corridor on the same floor as the orcs', async () => {
   const wall = roomGrid(90, 3, true).map((row, y) => row.padEnd(90, '.').slice(0, 90) + annexGrid(60, 3, { alive: true, red: false, feel: null })[y]!)
   const grid = fineScene({ wall, deep: [], fire: 3, grounded: [], placed: [{ rows: STAND, raw: STAND, face: 'Krux', x: 12, walking: false } as never], loads: [], signs: [] }, 90)
   clean('pokój', grid)
-  expect([grid.length / 4, FINE_ROWS]).toEqual([7, 7])
+  expect([grid.length / 4, FINE_ROWS]).toEqual([6, 6])
   expect(grid.every(row => row.length === 300)).toBe(true)
   // Szyna leży w ostatnim wierszu, a stempel dochodzi do niej bez dziury.
-  expect(grid[27]!.slice(180)).toContain('C')
-  expect(grid.slice(0, 26).every(row => 'E'.includes(row[184]!))).toBe(true)
+  expect(grid[23]!.slice(180)).toContain('C')
+  expect(grid.slice(0, 22).every(row => 'E'.includes(row[184]!))).toBe(true)
 })
 
 const AT_WORK: BandInput = {
@@ -154,22 +154,24 @@ const AT_WORK: BandInput = {
   held: null, waiting: false, still: false, now: 1_766_650_000_000, columns: 190, rows: 10, hasClient: true,
 }
 
-test('the band grows by one row only for a terminal that draws octants and has the room for it', async () => {
+test('the band keeps its size with the fine drawing, which needs the tall canvas', async () => {
   expect(bandPlan(AT_WORK).stage).toMatchObject({ height: 6 })
   expect(bandPlan(AT_WORK).stage!.props.fine).toBe(undefined)
-  expect(bandPlan({ ...AT_WORK, fine: true }).stage).toMatchObject({ height: 7, props: { fine: true } })
-  expect(bandPlan({ ...AT_WORK, fine: true, rows: 7 }).stage).toMatchObject({ height: 6 })
-  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage).toMatchObject({ height: 3 })
-  // Z podpisem nad płótnem i kreską pas dalej mieści się w swoich wierszach.
+  expect(bandPlan({ ...AT_WORK, fine: true }).stage).toMatchObject({ height: 6, props: { fine: true } })
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 7 }).stage).toMatchObject({ height: 6, props: { fine: true } })
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage!.height).toBe(3)
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage!.props.fine).toBe(undefined)
+  // Ten sam rozmiar w każdym oknie, więc kopalnia i szyb pod pasem nie wiedzą, który to rysunek.
   for (let rows = 1; rows <= 12; rows += 1) {
     for (let columns = 40; columns <= 200; columns += 1) {
       const plan = bandPlan({ ...AT_WORK, fine: true, rows, columns, members: [] })
-      expect([rows, columns, (plan.stage?.height ?? 1) + Number(plan.rule) + Number(plan.above) <= rows]).toEqual([rows, columns, true])
+      const plain = bandPlan({ ...AT_WORK, rows, columns, members: [] })
+      expect([rows, columns, plan.stage?.width, plan.stage?.height, plan.above]).toEqual([rows, columns, plain.stage?.width, plain.stage?.height, plain.above])
     }
   }
 })
 
-test('the canvas in fine signs moves like the old one, on seven rows of the same width', async () => {
+test('the canvas in fine signs moves like the old one, on as many rows of the same width', async () => {
   const [fine, plain] = [headless(), headless()]
   const widths = new Set<number>()
   let heaviest = 0
@@ -190,6 +192,38 @@ test('the canvas in fine signs moves like the old one, on seven rows of the same
   expect(widths.size).toBe(1)
   // Silnik odrzuca drzewo ponad 100 000 znaków.
   expect(heaviest).toBeLessThan(80_000)
+})
+
+test('the bubble stands beside the fine orc and does not jump while the line is typed', async () => {
+  const line = 'Hmm, ciekawe'
+  const box = line.length + 4
+  const edges = (rows: readonly string[]) => rows.map(row => [row.search(/\S/u), row.trimEnd().length])
+  // Z prawej, bez miejsca z prawej z lewej, a w ciasnym oknie nad głową, ale w płótnie.
+  expect(edges(fineBubble(line, line, 10, 90))[0]).toEqual([18, 18 + box])
+  expect(edges(fineBubble(line, line, 70, 90))[0]).toEqual([68 - box, 68])
+  expect(edges(fineBubble(line, line, 10, 30))[0]).toEqual([30 - box, 30])
+  for (const x of [10, 70]) {
+    const lefts = [...line].map((_, i) => edges(fineBubble(line.slice(0, i + 1), line, x, 90))[0]![0])
+    expect(new Set(lefts).size).toBe(1)
+  }
+  for (const row of fineBubble(line, line, 10, 90)) expect(row.length).toBe(90)
+})
+
+test('a head stands in front of the lower edge of the bubble, and the words stay whole', async () => {
+  expect([...skullCells([{ rows: STAND, raw: STAND, face: 'Krux', x: 12, walking: false } as never])]).toEqual([11, 12, 13, 14, 15, 16, 17, 18])
+  // Wąski pokój: dymek nie mieści się po żadnej stronie i wchodzi nad głowę.
+  const surface = headless()
+  const said = 'Bardzo długie zdanie nad kuźnią hordy'
+  const plan = bandPlan({ ...AT_WORK, members: [], columns: 76, fine: true })
+  const props: ForgeProps = { ...plan.stage!.props, still: true, bubble: { key: 'krux', text: said, speaker: 'Krux' } }
+  const tree = drawHeadless(Forge as never, props, surface)
+  const rows = (tree.props.children as unknown as { props: { children: { props: { color?: string; children: string[] } }[] } }[]).map(row => row.props.children)
+  const text = rows.map(row => row.map(run => run.props.children.join('')).join(''))
+  expect(text[1]).toContain(said)
+  expect(text[2]).toContain('─')
+  // Oczy widać mimo ramki.
+  expect(rows[2]!.some(run => [run.props.color, (run.props as { backgroundColor?: string }).backgroundColor].includes(PALETTE.r))).toBe(true)
+  expect(new Set(text.map(row => [...row].length)).size).toBe(1)
 })
 
 test('cutting a row counts columns, so a fine sign is never torn in half', async () => {
