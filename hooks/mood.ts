@@ -1,6 +1,7 @@
 // Humory hordy i dymki nad orkami. Czyste funkcje: stan trzyma register.ts.
 // Dymek wisi tylko w trakcie roboty i mówi, co kto robi: krok wysłanego kumpla (słowa bierze
 // z `mate-voice.ts`) albo myśl Kruxa. Po robocie orkowie milczą: wynik widać po minach i ruchu.
+// Pogaduchy przy kuflu w spoczynku mówi samo płótno (`gossip.ts`).
 
 import type { KruxActivity, KruxBubble, KruxEvent, KruxLore, KruxMate, KruxMood, KruxMoods } from '../types'
 import { MATES, ROSTER } from './roster'

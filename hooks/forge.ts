@@ -1,10 +1,11 @@
 import type { ClientModule } from 'claude-code'
 
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
-import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
+import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, GOSSIP_RETURN, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
 import { FINE_COLORS, SKULL_ROW, fineBubble, fineScene, skullCells } from './fine-scene'
 import type { Sign, Standing } from './fine-scene'
+import { gossipAt } from './gossip'
 import { octantRuns } from './octant'
 import { calmed, draw, walker } from './stage'
 import type { Frame } from './stage'
@@ -94,15 +95,17 @@ type Actor = {
 // Scenka: gość idzie do gospodarza, potem grają razem od klatki `at`. `at` null: gość w drodze.
 // `meet`: gospodarz odkłada robotę i podchodzi tu, za swój rekwizyt; gość staje `DUET_GAP` dalej.
 // `ground`: podłoga, na której zaczęły się odwiedziny; inna szerokość albo palenisko je kończy.
-type Duet = { host: string; guest: string; kind: DuetKind; at: number | null; meet?: number; ground?: string }
+// `line`: która pogaducha gościa, wybrana, gdy wychodzi z kwater, żeby nie zmieniła się w pół zdania.
+type Duet = { host: string; guest: string; kind: DuetKind; at: number | null; meet?: number; ground?: string; line?: number }
 
 // Odwiedziny: `visit` to klucz kumpla, który wpadł z kwater do Kruxa; `visitDue` klatka, od której
-// może wpaść następny; `visitor` ostatni gość, żeby ten sam nie wpadał dwa razy z rzędu.
+// może wpaść następny; `visitor` ostatni gość, a `visited` ostatnia zabawa, żeby ten sam nie wpadał
+// dwa razy z rzędu i nie z tym samym.
 // `ground`: podłoga z ostatniego zapisu; gdy się zmieni, odchodzący dostają nowe drzwi.
 // Obchód: `stroll` to kumpel z kwater, który idzie wzdłuż ściany coś zrobić; `strollDue` klatka, od
 // której może wyjść następny; `stroller` ostatni, żeby ten sam nie chodził dwa razy z rzędu.
 // `wakes`: płótno stoi w spoczynku pokoju, więc zegar budzi je co jakiś czas do życia hordy.
-type ForgeState = { frame: number; actors: Record<string, Actor>; idle: boolean; ground?: string; reduced?: boolean; snoozing?: boolean; said?: { id: string; at: number }; laidAt?: number; duet?: Duet; duetAt?: number; visit?: string; visitDue?: number; visitor?: KruxMate; stroll?: Stroll; strollDue?: number; stroller?: KruxMate; wakes?: boolean }
+type ForgeState = { frame: number; actors: Record<string, Actor>; idle: boolean; ground?: string; reduced?: boolean; snoozing?: boolean; said?: { id: string; at: number }; laidAt?: number; duet?: Duet; duetAt?: number; visit?: string; visitDue?: number; visitor?: KruxMate; visited?: DuetKind; stroll?: Stroll; strollDue?: number; stroller?: KruxMate; wakes?: boolean }
 
 // Obchód od klatki `at`: z drzwi `door` do miejsca `spot` przy ścianie i z powrotem. `peek`: po
 // drodze schodzi w pół głębi za plecy orka `key` i zagaduje go. `back`: wezwany do roboty albo
@@ -239,19 +242,34 @@ function visitorOf(frame: number, last: KruxMate | undefined, out?: KruxMate): K
   return pool[hashOf(frame, 1) % pool.length]!
 }
 
-// Gość przychodzi z kuflami albo przybija piątkę, po zielonych zawsze piątkę, a do Kruxa przy
-// ogniu czasem z opowieścią. Nic nie pojawia się w dłoniach samo: kufle gość przynosi z kwater,
-// do piątki i opowieści rekwizytu nie trzeba.
-// Przy ogniu gość najchętniej przysiada na posiady, czasem z opowieścią albo z kośćmi; do Kruxa
-// przy robocie wpada zagadać, co kuje. Do złego Kruxa nikt nie przychodzi się bawić: kufel albo pytanie.
-const FIRESIDE_VISITS: readonly DuetKind[] = ['chat', 'toast', 'chat', 'tale', 'dice', 'highfive']
+// Gość przychodzi z kuflami albo przybija piątkę, a do Kruxa przy ogniu czasem z opowieścią. Nic nie
+// pojawia się w dłoniach samo: kufle gość przynosi z kwater, do piątki i opowieści rekwizytu nie trzeba.
+// W spoczynku gość przysiada przy ogniu na posiady, na pogaduchy przy kuflu, z opowieścią albo z kośćmi;
+// do Kruxa przy robocie wpada zagadać, co kuje. Pogaduchy, jedyna zabawa ze słowami, wypadają mniej
+// więcej co czwarte odwiedziny.
+// Po zielonych gość przybija piątkę; w spoczynku duma Kruxa trwa do następnej roboty, więc po piątce
+// przychodzi czas na resztę. Do złego Kruxa nikt nie przychodzi się bawić: kufel bez słowa albo pytanie.
+const FIRESIDE_VISITS: readonly DuetKind[] = ['chat', 'gossip', 'chat', 'tale', 'gossip', 'dice', 'highfive']
 const WORK_VISITS: readonly DuetKind[] = ['peek', 'toast', 'highfive', 'peek', 'dice', 'toast']
 const GRIM_VISITS: readonly DuetKind[] = ['toast', 'peek']
 
-function visitKind(krux: Actor, frame: number): DuetKind {
-  if (krux.mood === 'proud') return 'highfive'
-  const pool = krux.mood === 'grumpy' ? GRIM_VISITS : krux.track.scene === 'watch' ? FIRESIDE_VISITS : WORK_VISITS
-  return pool[roll(frame, 2) % pool.length]!
+function visitKind(krux: Actor, rest: boolean, seed: number, last?: DuetKind): DuetKind {
+  if (krux.mood === 'proud' && !(rest && last === 'highfive')) return 'highfive'
+  const pool = (krux.mood === 'grumpy' ? GRIM_VISITS : rest ? FIRESIDE_VISITS : WORK_VISITS).filter(kind => kind !== last)
+  return pool[roll(seed, 2) % pool.length]!
+}
+
+// Od tej klatki scenki Krux oddaje gościowi kufel.
+const MUG_RETURN: Partial<Record<DuetKind, number>> = { toast: TOAST_RETURN, gossip: GOSSIP_RETURN }
+
+// Dymek pogaduch: kto mówi, co i od której klatki. Wszystko ze scenki, bez zapisu stanu; poza
+// zdaniami `null`.
+function gossipOf(duet: Duet | undefined, guest: KruxMate | undefined, frame: number): { bubble: NonNullable<ForgeProps['bubble']>; at: number } | null {
+  if (duet?.kind !== 'gossip' || duet.at === null || guest === undefined) return null
+  const saying = gossipAt(guest, duet.line ?? 0, frame - duet.at)
+  if (saying === null) return null
+  const [key, speaker] = saying.who === 'host' ? [duet.host, 'Krux' as const] : [duet.guest, guest]
+  return { bubble: { key, text: saying.text, speaker }, at: frame - saying.t }
 }
 
 // Para ze sporu walczy, kłóci się albo dyskutuje, po zielonych przybija piątkę. Przy stole (czytanie,
@@ -566,6 +584,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   let visit = state.visit
   let nextVisit = visitDue
   let visitor = state.visitor
+  let visited = state.visited
   const visiting = (key: string) => key.startsWith(VISIT)
   let stroll = state.stroll
   let nextStroll = strollDue
@@ -780,12 +799,15 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     const host = actors[hostKey]
     const guest = actors[guestKey]
     const done = duet.at !== null && frame - duet.at >= duetFrames(duet.kind)
-    // Kumpel wezwany do roboty przerywa odwiedziny: gość wraca do siebie. Gdy Krux trzyma już
-    // kufel, toast przeskakuje do oddania i dogrywa je, żeby kufel nie przeskoczył do gościa.
-    const toasting = duet.kind === 'toast' && duet.at !== null ? frame - duet.at : -1
-    const called = visiting(guestKey) && props.orcs.length > 1 && toasting < TOAST_HELD
-    if (visiting(guestKey) && props.orcs.length > 1 && toasting >= TOAST_HELD && toasting < TOAST_RETURN) {
-      duet = { ...duet, at: frame - TOAST_RETURN }
+    // Kumpel wezwany do roboty przerywa odwiedziny: gość wraca do siebie. Pogaduchy, zabawę tylko na
+    // spoczynek, przerywa też robota samego Kruxa. Gdy Krux trzyma już kufel, scenka przeskakuje do
+    // oddania i dogrywa je, żeby kufel nie przeskoczył do gościa.
+    const summoned = visiting(guestKey) && (props.orcs.length > 1 || (duet.kind === 'gossip' && !props.rest))
+    const returns = MUG_RETURN[duet.kind]
+    const drinking = returns !== undefined && duet.at !== null && frame - duet.at >= TOAST_HELD
+    const called = summoned && !drinking
+    if (summoned && drinking && frame - duet.at! < returns!) {
+      duet = { ...duet, at: frame - returns! }
       changed = true
     }
     // Inna szerokość podłogi przestawia stanowiska: odwiedziny się kończą, zamiast walczyć z podłogą.
@@ -880,22 +902,26 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     }
   }
   // Odwiedziny: kumpel wychodzi z kwater (zwiad z nory), idzie do Kruxa i bawią się jak w scence.
-  // Bez imienia na scenie i bez dymka: to zabawa hordy, nie robota, której nikt mu nie zlecił.
+  // Bez imienia na scenie i bez słowa o robocie: to zabawa hordy, nikt mu niczego nie zlecił.
   // Krux stoi, gdzie stał: ten sam aktor co na początku rysunku, więc podłoga go nie ruszyła.
   const kruxNow = actors.krux
   if (calling && duet === undefined && kruxNow !== undefined && kruxNow === kruxBefore) {
-    const face = visitorOf(frame, visitor, stroll?.face)
+    // Los z klatki i z chwili ostatniego rysunku pasa: bez niej każda nowa sesja zaczynałaby spoczynek
+    // od tego samego gościa z tym samym zdaniem.
+    const seed = frame + Math.floor((props.now ?? 0) / 1000)
+    const face = visitorOf(seed, visitor, stroll?.face)
     const key = `${VISIT}${face}`
-    const kind = visitKind(kruxNow, frame)
+    const kind = visitKind(kruxNow, props.rest, seed, visited)
     // Krux widzi gościa w drzwiach: odkłada robotę teraz, więc na ziemi zostaje ten sam rekwizyt,
     // za który stanie gość, i idzie mu naprzeciw. Przy ogniu tylko wstaje.
     const track = trackOff(kruxNow.track, frame, true)
     const walks = meetAt !== kruxNow.home
     actors.krux = { ...kruxNow, track, ...groundKit(kruxNow, track), ...(walks ? { home: meetAt, from: kruxNow.home, enter: Math.max(frame, track.since) } : {}) }
-    actors[key] = { face, mood: 'calm', track: trackBare(trackStart('watch', key, frame, 0, face)), slot: -1, home: meetAt + DUET_GAP, enter: frame + RISE_FRAMES, from: doorX(face, stage, hearth), arrived: frame, worked: 'watch', leftAt: null, rise: 1, ...(kind === 'toast' ? { mugs: true as const } : {}) }
-    duet = { host: 'krux', guest: key, kind, at: null, ground, ...(walks ? { meet: meetAt } : {}) }
+    actors[key] = { face, mood: 'calm', track: trackBare(trackStart('watch', key, frame, 0, face)), slot: -1, home: meetAt + DUET_GAP, enter: frame + RISE_FRAMES, from: doorX(face, stage, hearth), arrived: frame, worked: 'watch', leftAt: null, rise: 1, ...(MUG_RETURN[kind] === undefined ? {} : { mugs: true as const }) }
+    duet = { host: 'krux', guest: key, kind, at: null, ground, ...(walks ? { meet: meetAt } : {}), ...(kind === 'gossip' ? { line: roll(seed, 10) } : {}) }
     visit = key
     visitor = face
+    visited = kind
     // Następne odwiedziny dopiero po odstępie.
     nextVisit = frame + VISIT_EVERY + (hashOf(frame, 3) % VISIT_SPREAD)
     laid = true
@@ -934,7 +960,11 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   // Dymek odsłania tekst od klatki, w której zmienił się mówca albo tekst.
   const saidId = props.bubble === null ? '' : `${props.bubble.key}:${props.bubble.text}`
   const speech = state.said?.id === saidId ? state.said : { id: saidId, at: frame }
-  const typing = props.bubble !== null && (frame - speech.at + 1) * 3 < Math.min(40, graphemes(props.bubble.text).length)
+  // W spoczynku mówi tylko para przy kuflu i milknie, gdy tylko ruszy robota: słowa sesji są ważniejsze.
+  const gossip = props.rest && props.bubble === null ? gossipOf(duet, visitor, frame) : null
+  const words = gossip?.bubble ?? props.bubble
+  const wordsAt = gossip?.at ?? speech.at
+  const typing = words !== null && (frame - wordsAt + 1) * 3 < Math.min(40, graphemes(words.text).length)
   // Horda się widzi i gada: mówca rusza szczęką, póki dymek odsłania tekst; widz zerka na orka
   // w reakcji i wtóruje mu, Krux patrzy na kumpla, który rzuca mu zwój, a co druga nowa linia
   // ściąga na chwilę wzrok słuchacza. Wszystko z tej klatki, bez zapisu stanu; w bezruchu nic.
@@ -988,7 +1018,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     .filter(([key, actor]) => actor.cue !== undefined && actor.cue.held === undefined && frame - actor.cue.at < CUE_FRAMES && !inDuet(key) && shown(key) !== null)
     .sort(([, a], [, b]) => b.cue!.at - a.cue!.at)[0]
   const thrower = Object.entries(actors).find(([, actor]) => actor.handoff !== undefined && frame >= actor.handoff.at && frame < actor.handoff.at + tossFrames(actor.handoff.flight))
-  const talker = !props.still && typing ? props.bubble!.key : null
+  const talker = !props.still && typing ? words!.key : null
   const heard = props.bubble !== null && !props.still && (typing || !frozen) && frame - speech.at >= LISTEN_DELAY && frame - speech.at < LISTEN_DELAY + LISTEN_FRAMES ? props.bubble.key : null
   // Dokąd patrzy widz z kolumny `x`: `regard`, gdy patrzy na cudzą reakcję i jej wtóruje.
   const sightOf = (key: string, x: number): { dx: -1 | 1; regard?: { kind: KruxEvent; t: number } } | null => {
@@ -1094,7 +1124,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     if (duet !== undefined && duet.at !== null && (key === duet.guest || (key === duet.host && frame >= duet.at))) {
       const pose = duetPose(duet.kind, Math.max(0, frame - duet.at))
       // Scenka z rozmową prowadzi usta sama: dymek nie otwiera drugiej paszczy naraz.
-      const talks = key === talker && !TALKING_DUETS.has(duet.kind) ? frame - speech.at : undefined
+      const talks = key === talker && !TALKING_DUETS.has(duet.kind) ? frame - wordsAt : undefined
       headsAt[key] = headX(key === duet.host ? pose.host : pose.guest, key === duet.host ? at.x : at.x - 2)
       for (const said of pose.signs ?? []) if ((said.who === 'host') === (key === duet.host)) signAt(said.rows, headsAt[key]!, key === duet.host ? pose.host : pose.guest)
       stand(key === duet.host ? pose.host : pose.guest, actor.face, talks, key === duet.host ? at.x : at.x - 2)
@@ -1113,7 +1143,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     }
     // Krux czeka na gościa przodem do niego: robota leży przy rekwizycie, nie w jego klatce.
     if (duet !== undefined && duet.at === null && key === duet.host && visiting(duet.guest) && !at.walking && frame >= actor.track.since) {
-      stand(duetPose(duet.kind, 0).host, actor.face, key === talker ? frame - speech.at : undefined, at.x)
+      stand(duetPose(duet.kind, 0).host, actor.face, key === talker ? frame - wordsAt : undefined, at.x)
       moving = true
       continue
     }
@@ -1122,7 +1152,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     // ten trzyma gospodarz, a swój gość zostawił na ziemi.
     if (duet !== undefined && duet.at === null && key === duet.guest && (visiting(key) || frame >= actor.track.since) && at.depth === 0 && !at.walking) {
       const pose = duetPose(duet.kind, 0)
-      stand(pose.guest, actor.face, key === talker ? frame - speech.at : undefined, at.x - 2)
+      stand(pose.guest, actor.face, key === talker ? frame - wordsAt : undefined, at.x - 2)
       if (visiting(key) && pose.prop.length > 0) loads.push({ rows: [...pose.prop], x: at.x - DUET_GAP })
       moving = true
       continue
@@ -1167,7 +1197,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       if (actor.leftAt === null && !frozen && !reacting && catching === null && actor.workAt !== undefined) raw = withEffort(raw, frame - (actor.effortAt ?? frame))
       if (key === 'krux' && ((frozen && state.snoozing) || trackDozing(actor.track, frame))) raw = withNap(raw)
     }
-    const talks = key === talker && actor.leftAt === null ? frame - speech.at : undefined
+    const talks = key === talker && actor.leftAt === null ? frame - wordsAt : undefined
     if (!at.walking) {
       headsAt[key] = headX(raw, at.x)
       crownsAt[key] = raw
@@ -1225,7 +1255,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   // W spoczynku pokoju zegar budzi płótno do życia hordy; panel `/krux` i płaski pas śpią.
   const wakes = fetching && props.rest
   if (changed || idle !== state.idle || speech !== state.said || state.reduced !== props.still || state.ground !== ground || (state.wakes === true) !== wakes) {
-    surface.setState({ frame, actors, idle, ground, said: speech, reduced: props.still, snoozing: idle ? state.snoozing : false, ...(laid ? { laidAt: frame } : state.laidAt === undefined ? {} : { laidAt: state.laidAt }), ...(duet === undefined ? {} : { duet }), ...(duetAt === undefined ? {} : { duetAt }), ...(visit === undefined ? {} : { visit }), visitDue: nextVisit, ...(visitor === undefined ? {} : { visitor }), ...(stroll === undefined ? {} : { stroll }), strollDue: nextStroll, ...(stroller === undefined ? {} : { stroller }), ...(wakes ? { wakes } : {}) })
+    surface.setState({ frame, actors, idle, ground, said: speech, reduced: props.still, snoozing: idle ? state.snoozing : false, ...(laid ? { laidAt: frame } : state.laidAt === undefined ? {} : { laidAt: state.laidAt }), ...(duet === undefined ? {} : { duet }), ...(duetAt === undefined ? {} : { duetAt }), ...(visit === undefined ? {} : { visit }), visitDue: nextVisit, ...(visitor === undefined ? {} : { visitor }), ...(visited === undefined ? {} : { visited }), ...(stroll === undefined ? {} : { stroll }), strollDue: nextStroll, ...(stroller === undefined ? {} : { stroller }), ...(wakes ? { wakes } : {}) })
   }
   // Na rozmowie Krux staje dopiero, gdy tu go już nie ma, a wie to tylko to płótno.
   const isKruxIn = actors.krux !== undefined
@@ -1285,7 +1315,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   const scene = fine ? [] : room ? signs.reduce((over, mark) => paint(over, mark.rows, mark.x, mark.y), paint(deep.reduce<string[]>((back, orc) => paint(back, orc.rows, orc.x, orc.y), backdrop()), grid, 0, H_FLOOR)) : grid
   const { Box, Text } = surface.elements
   const lines = fine ? octantRuns(fineScene({ wall: backdrop(), deep, fire: hearthFree ? frame : null, grounded, placed, loads: [...loads, ...flying], signs }, width), FINE_COLORS) : runsOf(scene, props.scale)
-  const said = props.variant === 'band' ? props.bubble : null
+  const said = props.variant === 'band' ? words : null
   const speaker = said === null ? undefined : actors[said.key]
   // W głębi pomieszczenia ork nie gada: dymek zasłoniłby ścianę, do której właśnie idzie,
   // a w progu drzwi samego orka.
@@ -1295,9 +1325,10 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   const signing = said !== null && ((duet !== undefined && duet.at !== null && SIGN_DUETS.has(duet.kind) && inDuet(said.key)) || (stride?.phase === 'peek' && stroll?.peek?.key === said.key))
   const quiet = deepIn || signing
   const talking = said !== null && speaker !== undefined && speaker.leftAt === null && !quiet && !waiting(speaker, frame) ? said : null
-  const spoken = talking === null ? '' : props.still ? talking.text : graphemes(talking.text).slice(0, Math.max(1, (frame - speech.at + 1) * 3)).join('')
-  // Drobny ork sięga czubkiem dolnego wiersza dymka, więc dymek staje obok niego.
-  const bubbleText = talking !== null && fine ? fineBubble(spoken, talking.text, standsAt[said!.key] ?? speaker!.home, width) : talking !== null ? bubbleAt(spoken, standsAt[said!.key] ?? speaker!.home, width, headsAt[said!.key] ?? standsAt[said!.key] ?? speaker!.home) : props.variant === 'band' && props.bubbleRows ? [' ', ' ', ' '] : []
+  const spoken = talking === null ? '' : props.still ? talking.text : graphemes(talking.text).slice(0, Math.max(1, (frame - wordsAt + 1) * 3)).join('')
+  // Drobny ork sięga czubkiem dolnego wiersza dymka, więc dymek staje obok niego. Przy kuflu obaj
+  // siedzą o wiersz niżej: dymek mieści się nad głową, z ogonkiem, jak w dawnym rysunku.
+  const bubbleText = talking !== null && fine && gossip === null ? fineBubble(spoken, talking.text, standsAt[said!.key] ?? speaker!.home, width) : talking !== null ? bubbleAt(spoken, standsAt[said!.key] ?? speaker!.home, width, headsAt[said!.key] ?? standsAt[said!.key] ?? speaker!.home) : props.variant === 'band' && props.bubbleRows ? [' ', ' ', ' '] : []
   const bubbleColor = talking === null ? {} : { color: SPEAKER_COLOR[talking.speaker] }
   // Ramka w kolorze mówcy, tekst w kolorze tekstu terminala: fartuch Groma czy szary orka
   // bez imienia są na ciemnym tle nieczytelne, iskra Kruxa na jasnym też. Mówcę zdradza ramka i imię.

@@ -1,9 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
 import { GESTURES, headOf } from '../hooks/fidget'
+import { GOSSIP_REPLIES, GOSSIP_SAYS } from '../hooks/gossip'
 import { MATE_APRONS } from '../hooks/palette'
 import { MATES } from '../hooks/roster'
-import { ACTS, BUBBLE_TEXT, WALL_MIN, WALL_ROOMY, depthSpot, wallSpans, errandPose, farPose, CATCH_X, DUET_FRAMES, DUET_GAP, duetFrames, emoteRows, choreSpot, CHORES, annexGrid, ANNEX_MIN, ANNEX_MAX, ROOM_ROWS, paneHeat, cartHome, cartPush, cartReach, carried, doorX, dayPhase, duetPose, floorHomes, kitAt, kitReach, quartersDoor, roomGrid, hasHearth, stationX, CUE_FRAMES, FRAME_MS, HOLD_FRAMES, actsFor, routeOf, trackDozing, trackFace, ORC_GAP, ORC_WIDTH, PALETTE, bandColumns, behind, bubbleLines, canvasColumns, catchStep, caughtScroll, dress, frameGrid, forgeColumns, runsOf, slotX, stageGrid, tossFrames, trackGrid, trackOff, trackStart, trackTo, walkerRows, withCatch, withCue, withEffort, withGaze, withNap, withRegard, cheerSide, withTalk, CHEER_FROM, CHEER_TO, WINCE_TO } from '../hooks/sprites'
+import { ACTS, BUBBLE_TEXT, WALL_MIN, WALL_ROOMY, depthSpot, wallSpans, errandPose, farPose, CATCH_X, DUET_FRAMES, DUET_GAP, duetFrames, emoteRows, choreSpot, CHORES, annexGrid, ANNEX_MIN, ANNEX_MAX, ROOM_ROWS, paneHeat, cartHome, cartPush, cartReach, carried, doorX, dayPhase, duetPose, floorHomes, kitAt, kitReach, quartersDoor, roomGrid, hasHearth, stationX, CUE_FRAMES, FRAME_MS, GOSSIP_FRAMES, GOSSIP_RETURN, HOLD_FRAMES, TOAST_RETURN, actsFor, routeOf, trackDozing, trackFace, ORC_GAP, ORC_WIDTH, PALETTE, bandColumns, behind, bubbleLines, canvasColumns, catchStep, caughtScroll, dress, frameGrid, forgeColumns, runsOf, slotX, stageGrid, tossFrames, trackGrid, trackOff, trackStart, trackTo, walkerRows, withCatch, withCue, withEffort, withGaze, withNap, withRegard, cheerSide, withTalk, CHEER_FROM, CHEER_TO, WINCE_TO } from '../hooks/sprites'
 import type { DayPhase, StageScene } from '../hooks/sprites'
 import { H, STAND, W, actFrame, draw, entryOf, head, kitLead, legAt, moodOf, pad, settleFrames, stander } from '../hooks/stage'
 import type { Frame } from '../hooks/stage'
@@ -441,13 +442,13 @@ test('the window shows the sky of the hour, and the room has no background', () 
 })
 
 test('duet poses stay in the palette, keep both eyes and open with the partner in reach', () => {
-  for (const kind of ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek'] as const) {
+  for (const kind of ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek', 'gossip'] as const) {
     for (let t = 0; t < duetFrames(kind); t += 1) {
       const { host, guest, prop, signs } = duetPose(kind, t)
       for (const rows of [host, guest, prop, ...(signs ?? []).map(sign => sign.rows)]) expect([...rows.join('')].every(cell => cell === '.' || PALETTE[cell] !== undefined)).toBe(true)
-      // Oczy otwarte (czerwone albo złote z dumy), poza rechotem w opowieści i na posiadach: wtedy
-      // obaj mają je zamknięte; przegrany w kości zasłania swoje dłonią.
-      const laugh = (kind === 'tale' && t >= 18 && t < 30) || (kind === 'chat' && t >= 44 && t < 58)
+      // Oczy otwarte (czerwone albo złote z dumy), poza rechotem w opowieści, na posiadach i przy
+      // kuflu: wtedy obaj mają je zamknięte; przegrany w kości zasłania swoje dłonią.
+      const laugh = (kind === 'tale' && t >= 18 && t < 30) || (kind === 'chat' && t >= 44 && t < 58) || (kind === 'gossip' && t >= GOSSIP_REPLIES[1] && t < GOSSIP_RETURN - 2)
       const lost = kind === 'dice' && t >= 30 && t < 40
       const eyes = (rows: readonly string[]) => [...rows.join('')].filter(cell => cell === 'r' || cell === 'y').length
       expect([kind, t, eyes(host), eyes(guest)]).toEqual([kind, t, laugh || lost ? 0 : 2, laugh ? 0 : 2])
@@ -471,6 +472,20 @@ test('duet poses stay in the palette, keep both eyes and open with the partner i
   for (const t of [0, DUET_FRAMES - 1]) expect(pad(duetPose('toast', t).prop)[3]!.slice(7, 14)).toBe('....hh.')
   expect(pad(duetPose('toast', 12).prop)[0]!.slice(8, 12)).toBe('jjjj')
   expect(pad(duetPose('toast', 9).prop)[0]!.slice(8, 12)).toBe('j..j')
+  // Pogaduchy to toast przeciągnięty na siedząco: te same dwa kufle w każdej klatce, ten sam początek
+  // i ten sam koniec, a gdy ktoś mówi, obaj siedzą, więc nad głowami są trzy wolne wiersze na dymek.
+  for (let t = 0; t < GOSSIP_FRAMES; t += 1) {
+    const pose = duetPose('gossip', t)
+    expect([t, pose.prop.join('').split('h').length - 1]).toEqual([t, 2])
+    const talks = (t >= GOSSIP_SAYS[0] && t < GOSSIP_SAYS[1]) || (t >= GOSSIP_REPLIES[0] && t < GOSSIP_REPLIES[1])
+    if (talks) expect([t, ink([pose.host[0]!]), ink([pose.guest[0]!])]).toEqual([t, 0, 0])
+  }
+  for (const t of [0, 5, 12, 17]) expect([t, duetPose('gossip', t)]).toEqual([t, duetPose('toast', t)])
+  for (let t = GOSSIP_RETURN; t < GOSSIP_FRAMES; t += 1) expect([t, duetPose('gossip', t)]).toEqual([t, duetPose('toast', t - GOSSIP_RETURN + TOAST_RETURN)])
+  // Słuchacz popija: jego kufel podchodzi do pyska, a mówiący trzyma swój przed sobą.
+  const mugs = (t: number) => pad(duetPose('gossip', t).prop).map((row, y) => ({ y, x: row.indexOf('h'), last: row.lastIndexOf('h') })).filter(({ x }) => x >= 0)
+  expect(mugs(GOSSIP_SAYS[0] + 12)).toEqual([{ y: 3, x: 6, last: 6 }, { y: 4, x: 12, last: 12 }])
+  expect(mugs(GOSSIP_REPLIES[0] + 12)).toEqual([{ y: 3, x: 13, last: 13 }, { y: 4, x: 7, last: 7 }])
   // Piątka: w klatce przybicia ręce gospodarza i gościa (od kolumny 12) łączy błysk, bez luki.
   const touch = Array.from({ length: DUET_FRAMES }, (_, t) => duetPose('highfive', t)).find(pose => pose.prop.length > 0)!
   const clap = stageGrid([{ rows: touch.host, x: 0 }, { rows: touch.guest, x: DUET_GAP - 2 }, { rows: pad(touch.prop), x: 0 }], 30)
