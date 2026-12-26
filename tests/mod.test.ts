@@ -1692,6 +1692,11 @@ test('the reply edge takes the colour of the event: red after a failed run, gree
   expect(await edgeOf('old')).toEqual([SPEAKER_COLOR.Krux])
   await $.turn.start({ text: 'testuj', turnId: 't1' })
   expect(await edgeOf('calm')).toEqual([SPEAKER_COLOR.Krux])
+  // Zielone od razu, bez padłych przed nimi: kreska i tak jest zielona.
+  delete extras.toolError
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect(await edgeOf('first-green')).toEqual([OK_COLOR])
+  extras.toolError = '1 failed'
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(await edgeOf('red')).toEqual([ALARM_COLOR])
   delete extras.toolError

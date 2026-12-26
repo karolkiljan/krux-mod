@@ -129,7 +129,7 @@ const shafts = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
-const messageMoods = new Map<string, KruxMood>()
+const messageRules = new Map<string, KruxMood>()
 
 // Trwające wywołania Kruxa i kumpli (po `agentId`): przy równoległych scena wraca do tego, które
 // jeszcze trwa, zamiast zostać przy skończonym.
@@ -222,7 +222,7 @@ async function syncBackdrop($: EngineInterface, now: KruxModes): Promise<void> {
 
 // Tryby i ruch od nowa: na starcie i po komendach, które zerują `$.state`.
 async function loadSession($: EngineInterface): Promise<void> {
-  messageMoods.clear()
+  messageRules.clear()
   known.clear()
   underway.clear()
   resetPlates()
@@ -383,19 +383,19 @@ function claimPlate(id: string): boolean {
   return true
 }
 
-// Mina Kruxa przy bloku: humor z chwili jego pierwszego rysunku w żywej turze. Historia zostaje
+// Kolor kreski przy bloku: wynik roboty z chwili jego pierwszego rysunku w żywej turze. Historia zostaje
 // spokojna, inaczej ostatnie zdarzenie pomalowałoby całą dawną rozmowę.
-async function moodAt($: EngineInterface, id: string): Promise<KruxMood> {
-  const mood = messageMoods.get(id) ?? (plates.live ? (await read($, moods)).faces.Krux : 'calm')
-  if (!messageMoods.has(id)) {
-    messageMoods.set(id, mood)
-    trimOldest(messageMoods, SEEN_LIMIT)
+async function ruleAt($: EngineInterface, id: string): Promise<KruxMood> {
+  const mood = messageRules.get(id) ?? (plates.live ? (await read($, moods)).rule : 'calm')
+  if (!messageRules.has(id)) {
+    messageRules.set(id, mood)
+    trimOldest(messageRules, SEEN_LIMIT)
   }
   return mood
 }
 
 const KRUX_COLOR = SPEAKER_COLOR.Krux
-// Kreska odpowiedzi: zielona po zielonych testach i commicie, czerwona po smrodzie.
+// Kreska odpowiedzi: zielona po zielonych testach, budowaniu i commicie, czerwona po smrodzie.
 const RULE_COLOR: Record<KruxMood, string> = { calm: KRUX_COLOR, proud: OK_COLOR, grumpy: ALARM_COLOR }
 
 // Płótno na Desktopie: jedno na miejsce rysowania, stan i zegar w module hooków, bo Desktop
@@ -883,7 +883,7 @@ export const register: Register = on => {
     const head = hasRoom && opens ? CHAT_HEAD : 0
     const hasPlate = opens && !czat
     // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
-    const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)] })]
+    const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await ruleAt($, e.requestId)] })]
     if (head > 0) {
       // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
       // głowy wystawałby pod tekst i trafiał do schowka.

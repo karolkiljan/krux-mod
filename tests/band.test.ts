@@ -205,6 +205,21 @@ test('beside a tall stage a long target takes two rows, broken at a space when i
   expect(rows(long, { rows: 3 })).toEqual([long])
 })
 
+test('beside a low stage a mate sentence takes the free rows and never breaks inside a word', () => {
+  const site = { ...AT_WORK, rows: 3, columns: 80 }
+  const rows = (text: string, members = [MLOT]) => bandPlan({ ...site, members, held: { kind: 'step', key: MLOT.agentId, speaker: 'Młot', text } }).targetRows
+  expect(rows('Raz. test')).toEqual(['Młot: Raz. test'])
+  expect(rows('Raz. Dwa. Trzy. node --test ok.test.mjs')).toEqual(['Młot: Raz. Dwa. Trzy. node', '--test ok.test.mjs'])
+  expect(rows('Raz. Dwa. Trzy. node --test ok.test.mjs i jeszcze jeden dlugi.test.mjs')).toEqual(['Młot: Raz. Dwa. Trzy. node', '--test ok.test.mjs i…'])
+  // Wiersz „+N z hordy” zabiera drugi wiersz zdania.
+  const crowd = [MLOT, ...Array.from({ length: 6 }, (_, i) => ({ ...NIUCH, agentId: `n${i}` }))]
+  expect(rows('Raz. Dwa. Trzy. node --test ok.test.mjs', crowd)).toEqual(['Młot: Raz. Dwa. Trzy. node…'])
+  // Ścieżkę dłuższą niż wiersz ścieśnia silnik, a słowo przed nią zostaje.
+  const path = 'src/components/header/Header.test.ts'
+  expect(rows(path)).toEqual(['Młot:', path])
+  expect(rows(path, crowd)).toEqual([`Młot: ${path}`])
+})
+
 test('only fresh cues reach the canvas', async () => {
   const cues = [{ key: 'krux', kind: 'commit' as const, until: 9_000 }, { key: 'krux', kind: 'test-pass' as const, until: 11_000 }]
   expect(bandPlan({ ...AT_WORK, cues }).stage!.props.cues).toEqual([cues[1]])

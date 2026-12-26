@@ -161,6 +161,19 @@ test('moods follow the table in the spec', async () => {
   expect(moodsAfter('tear', EMPTY_LORE).faces).toMatchObject({ Krux: 'calm', Lont: 'proud' })
 })
 
+test('the reply edge is green after every sure green, even when Krux is not proud of it', async () => {
+  const firstGreen = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, false).lore
+  const green = moodsAfter('test-pass', firstGreen)
+  expect([green.faces.Krux, green.rule]).toEqual(['calm', 'proud'])
+  expect((['build-pass', 'commit', 'test-fail', 'build-fail', 'zawał', 'tear'] as const).map(event => moodsAfter(event, EMPTY_LORE).rule)).toEqual(['proud', 'proud', 'grumpy', 'grumpy', 'grumpy', 'calm'])
+  // Wynik wysłanego kumpla kreski nie rusza, a po ośmiu narzędziach bez wieści gaśnie razem z miną.
+  expect(mateMoodAfter(green, 'Młot', 'test-fail').rule).toBe('proud')
+  expect(mateMoodAfter(CALM, 'Młot', 'test-pass').rule).toBe('calm')
+  let now = green
+  for (let i = 0; i < FADE_TOOLS; i += 1) now = moodsTick(now)
+  expect(now.rule).toBe('calm')
+})
+
 test('a dispatched mate’s own result moves only that mate’s face', async () => {
   const grumpy = moodsAfter('zawał', EMPTY_LORE)
   const after = mateMoodAfter(grumpy, 'Młot', 'test-fail')
