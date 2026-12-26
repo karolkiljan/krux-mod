@@ -1002,7 +1002,7 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
     if (!('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || !(await canStroll($, e, now, isWorking))) return next(e)
-    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, waits: inForge.has(e.surface) || shafts.has(e.surface) }
+    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, octants: e.surface !== DESK_SURFACE && await isFine($), waits: inForge.has(e.surface) || shafts.has(e.surface) }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
     return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
   })
@@ -1030,7 +1030,7 @@ export const register: Register = on => {
       layers.push(table.Client({ key: 'underlay', module: './underlay.ts', props, width: Math.min(UNDERLAY_MAX_COLUMNS, e.props.columns), height }))
     }
     if (hasShaft) {
-      const props: ShaftProps = { columns: lane, rows: tall, mood: (await read($, moods)).faces.Krux, light: await read($, light), outing: turns, waits: !isOut || inForge.has(e.surface) || !shafts.has(e.surface) }
+      const props: ShaftProps = { columns: lane, rows: tall, mood: (await read($, moods)).faces.Krux, light: await read($, light), octants: await isFine($), outing: turns, waits: !isOut || inForge.has(e.surface) || !shafts.has(e.surface) }
       const art = table.Client({ key: `shaft-${lane}x${tall}`, module: './shaft.ts', props, width: lane, height: tall })
       layers.push(table.Box({ position: 'absolute', top: e.props.rows - FOOT_WITH_BAND - tall, left: talk - lane, children: [art] }))
     }
