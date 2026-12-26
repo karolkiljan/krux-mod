@@ -15,6 +15,7 @@ export const EVENT_HOLD_MS = 4000
 export const CALM: KruxMoods = {
   faces: Object.fromEntries(['Krux', ...MATES].map(face => [face, 'calm'])) as KruxMoods['faces'],
   fade: 0,
+  rule: 'calm',
 }
 
 export function moodsAfter(event: KruxEvent, lore: KruxLore): KruxMoods {
@@ -47,16 +48,17 @@ export function moodsAfter(event: KruxEvent, lore: KruxLore): KruxMoods {
       faces.Niuch = 'grumpy'
       break
   }
-  return { faces, fade: FADE_TOOLS }
+  return { faces, fade: FADE_TOOLS, rule: GREEN_EVENTS.has(event) ? 'proud' : GRUMPY_EVENTS.has(event) ? 'grumpy' : 'calm' }
 }
 
+const GREEN_EVENTS: ReadonlySet<KruxEvent> = new Set(['test-pass', 'build-pass', 'commit'])
 const GRUMPY_EVENTS: ReadonlySet<KruxEvent> = new Set(['test-fail', 'build-fail', 'zawał'])
 
-// Wynik roboty wysłanego kumpla zmienia tylko jego minę: jego czerwone testy
+// Wynik roboty wysłanego kumpla zmienia tylko jego minę, bez kreski: jego czerwone testy
 // marszczą jego brwi, a reszta sceny zostaje, jaka była. Niepewny wynik (`null`) tę minę zdejmuje.
 export function mateMoodAfter(moods: KruxMoods, mate: KruxMate, event: KruxEvent | null): KruxMoods {
   if (event === null) return { ...moods, faces: { ...moods.faces, [mate]: 'calm' } }
-  return { faces: { ...moods.faces, [mate]: GRUMPY_EVENTS.has(event) ? 'grumpy' : 'proud' }, fade: FADE_TOOLS }
+  return { ...moods, faces: { ...moods.faces, [mate]: GRUMPY_EVENTS.has(event) ? 'grumpy' : 'proud' }, fade: FADE_TOOLS }
 }
 
 export function moodsTick(moods: KruxMoods): KruxMoods {

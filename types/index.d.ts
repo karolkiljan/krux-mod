@@ -41,8 +41,9 @@ export type KruxMate = 'Niuch' | 'Grom' | 'Piryt' | 'Ochra' | 'Młot' | 'Lont'
 
 export type KruxMood = 'calm' | 'grumpy' | 'proud'
 
-// Humor każdego orka; `fade` liczy wywołania narzędzi do powrotu spokoju.
-export type KruxMoods = { faces: Record<'Krux' | KruxMate, KruxMood>; fade: number }
+// Humor każdego orka; `fade` liczy wywołania narzędzi do powrotu spokoju. `rule`: kolor kreski odpowiedzi.
+// Osobno od miny Kruxa, bo on z pierwszych zielonych w sesji dumny nie jest, a kreska ma być zielona.
+export type KruxMoods = { faces: Record<'Krux' | KruxMate, KruxMood>; fade: number; rule: KruxMood }
 
 export type KruxSpeaker = 'Krux' | KruxMate | 'ork'
 

@@ -65,7 +65,8 @@ export type BandPlan = {
   above: boolean
   verb: string
   target: string
-  // Cel w wierszach: obok wysokiego płótna dwa, bo i tak jest tam pusto, inaczej jeden.
+  // Cel w wierszach: obok wysokiego płótna dwa, bo i tak jest tam pusto, inaczej jeden. Zdanie kumpla ma
+  // dwa także na niskim pasie, gdy jest na nie miejsce, i nie urywa się w pół słowa.
   targetRows: string[]
   // Wyłącznie ukryci kumple: „+N z hordy”, bez licznika uderzeń.
   tally: string
@@ -81,6 +82,23 @@ function twoRows(target: string): string[] {
   const space = letters.slice(0, CAPTION_COLUMNS + 1).lastIndexOf(' ')
   const cut = space >= CAPTION_COLUMNS / 2 ? space : CAPTION_COLUMNS
   return [letters.slice(0, cut).join(''), letters.slice(cut).join('').trimStart()]
+}
+
+// Zdanie w podpisie obok niskiego płótna: całe słowa, a czego nie ma, to wielokropek. Jedno długie słowo
+// (ścieżka) ścieśnia już silnik.
+function sentenceRows(sentence: string, rows: number): string[] {
+  const out: string[] = []
+  let rest = graphemes(sentence)
+  while (rest.length > CAPTION_COLUMNS) {
+    const isLast = out.length === rows - 1
+    // Na końcu ostatniego wiersza stoi wielokropek, więc słowa mają o kolumnę mniej.
+    const cut = rest.slice(0, isLast ? CAPTION_COLUMNS : CAPTION_COLUMNS + 1).lastIndexOf(' ')
+    if (cut <= 0 || (isLast && cut < CAPTION_COLUMNS / 2)) break
+    out.push(rest.slice(0, cut).join('') + (isLast ? '…' : ''))
+    if (isLast) return out
+    rest = rest.slice(cut + 1)
+  }
+  return [...out, rest.join('')]
 }
 
 export function bandPlan(input: BandInput): BandPlan {
@@ -126,7 +144,8 @@ export function bandPlan(input: BandInput): BandPlan {
   const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : input.away === true ? strollVerb(input.total) : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
   const spoken = said === null ? '' : said.speaker === 'Krux' ? said.text : `${said.speaker === 'ork' ? 'Ork' : said.speaker}: ${said.text}`
   // Na niskim pasie podpis mówi krok kumpla; myśl Kruxa ustępuje tam celowi roboty.
-  const target = !inCanvas && spoken && (said?.kind === 'step' || !input.activity?.target) ? spoken : working ? (input.activity?.target ?? '') : ''
+  const isSpoken = !inCanvas && spoken !== '' && (said?.kind === 'step' || !input.activity?.target)
+  const target = isSpoken ? spoken : working ? (input.activity?.target ?? '') : ''
   const tally = hidden > 0 ? `+${hidden} z hordy` : ''
   // Kreska zabiera wiersz, więc staje tylko nad pasem, który mieści się cały.
   const rule = input.rows >= Math.max(1, height) + 1
@@ -154,5 +173,5 @@ export function bandPlan(input: BandInput): BandPlan {
     cues: (input.cues ?? []).filter(cue => cue.until > input.now),
     now: input.now,
   }
-  return { rule, above: isAbove, verb, target, targetRows: tall && !isAbove ? twoRows(target) : [target], tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
+  return { rule, above: isAbove, verb, target, targetRows: isAbove ? [target] : tall ? twoRows(target) : isSpoken ? sentenceRows(target, tally ? 1 : LOW_ROWS - 1) : [target], tally, stage: { props, width: (tall ? Math.max(canvasColumns(slots, true), floor) : floor) + annex, height } }
 }
