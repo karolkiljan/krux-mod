@@ -4,7 +4,8 @@
 // o swoim kroku; na wynik reaguje ruchem, nie dymkiem.
 
 import type { KruxActivity, KruxCrew, KruxCue, KruxEvent, KruxHordeMember, KruxScene } from '../types'
-import { EVENT_HOLD_MS, mateStep } from './mood'
+import { mateStep } from './mate-voice'
+import { EVENT_HOLD_MS } from './mood'
 
 export const EMPTY_CREW: KruxCrew = { members: [], bubble: null, cues: [] }
 
@@ -56,7 +57,7 @@ export function crewAfter(crew: KruxCrew, event: CrewEvent, now: number): KruxCr
       const scene = event.doing.scene === 'horn' ? 'hammer' : event.doing.scene
       const next = member.startedAt !== undefined && staysAt(member.scene, scene) ? member : { ...member, scene, target: event.doing.target, ...(event.doing.startedAt === undefined ? {} : { startedAt: event.doing.startedAt }) }
       const moved = members.map(other => (other === member ? next : other))
-      return { ...crew, members: moved, bubble: { kind: 'step', key: member.agentId, speaker: member.mate ?? 'ork', text: mateStep(event.doing) } }
+      return { ...crew, members: moved, bubble: { kind: 'step', key: member.agentId, speaker: member.mate ?? 'ork', text: mateStep(member.mate, event.doing) } }
     }
     case 'own-tool': {
       if (event.event === null) return bubble === null ? crew : { ...crew, bubble: null }

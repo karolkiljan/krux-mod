@@ -2,11 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted, TestBody } from 'claude-code/testing'
 import type { AgentStatus, CommandSpec, PluginState, TurnStepChunk, TurnStepResult } from 'claude-code'
 
-import type { KruxCrew, KruxLore } from '../types'
+import type { KruxCrew, KruxLore, KruxMate } from '../types'
+import { MATES } from '../hooks/roster'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
 import type { StageScene } from '../hooks/sprites'
 import type { ForgeProps } from '../hooks/forge'
 import type { ShaftProps } from '../hooks/shaft'
+import { MATE_VOICE } from '../hooks/mate-voice'
 import { EVENT_HOLD_MS } from '../hooks/mood'
 import { WAY_FRAMES } from '../hooks/spacer'
 import { COMPACT_NOTE, MODES } from '../hooks/voice'
@@ -409,6 +411,21 @@ async function forgeColors(ui: { findAll: (query: { type: string; in: string }) 
   return (await ui.findAll({ type: 'Text', in: 'forge' })).flatMap(element => [element.props.color, element.props.backgroundColor])
 }
 
+// Krok kumpla po jego gadce. Którą z linii wybierze zegar, test nie zgaduje.
+function stepOf(mate: KruxMate, job: keyof (typeof MATE_VOICE)[KruxMate]['lines'], target: string, before = ''): RegExp {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  return new RegExp(`^${literal(before)}(?:${MATE_VOICE[mate].lines[job].map(literal).join('|')}) ${literal(target)}$`, 'u')
+}
+
+// Dymek odsłania tekst po kawałku, a mówca bywa w głębi pokoju, więc na całą linię się czeka.
+async function says(ui: Pick<Mounted, 'find'> & { advance: (ms: number) => Promise<unknown> }, text: RegExp): Promise<boolean> {
+  for (let tick = 0; tick < 40; tick += 1) {
+    if ((await ui.find({ type: 'Text', in: 'forge', text })) !== undefined) return true
+    await ui.advance(FRAME_MS)
+  }
+  return false
+}
+
 test('on the desktop the band draws the room as one Svg, square pixels instead of half-block glyphs', async ($, on) => {
   engine(on, new Map())
   await start($)
@@ -677,8 +694,7 @@ test('a dispatched Niuch runs onto the stage in his apron and takes the bubble',
   await $.tool.call(inLoop('a1', { tool: 'Grep', pattern: 'lore' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await forgeColors(ui)).toContain(NIUCH)
-  await ui.advance(600)
-  expect(await ui.find({ type: 'Text', in: 'forge', text: /^węszyć lore$/ })).toBeDefined()
+  expect(await says(ui, stepOf('Niuch', 'torch', 'lore'))).toBe(true)
 })
 
 test('a horde agent type puts its mate on stage even when the task does not name him', async ($, on) => {
@@ -861,7 +877,7 @@ test('a low band drops the bubble into the caption with the speaker’s name', a
   await $.agent.spawn(spawnOf({ prompt: 'Niuch, zwiad.', description: 'Niuch: zwiad' }))
   await $.tool.call(inLoop('a1', { tool: 'Grep', pattern: 'lore' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, maxRows: 3 } })
-  expect(await ui.find({ type: 'Text', text: 'Niuch: węszyć lore' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: stepOf('Niuch', 'torch', 'lore', 'Niuch: ') })).toBeDefined()
   expect(await ui.find({ type: 'Text', in: 'forge', text: /│/ })).toBeUndefined()
 })
 
@@ -935,8 +951,7 @@ test('a background agent stays on stage while listed as running, idle or not', a
   await $.tool.call(inLoop('a1', { tool: 'Read', file_path: '/repo/api.ts' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking: false } })
   expect(await forgeColors(ui)).toContain(LONT)
-  await ui.advance(1200)
-  expect(await ui.find({ type: 'Text', in: 'forge', text: /^czytać runy api\.ts$/ })).toBeDefined()
+  expect(await says(ui, stepOf('Lont', 'read', 'api.ts'))).toBe(true)
 })
 
 test('a mate resumed with SendMessage comes back on stage under his own name on his first tool', async ($, on) => {
@@ -1171,6 +1186,19 @@ test('all mode buttons sit in equal cells that wrap to the pane width', async ($
     return undefined
   })((await ui.drawn()) as unknown as Drawn)
   expect(wrap?.props?.flexWrap).toBe('wrap')
+})
+
+test('the pane introduces each mate with his own call, and a narrow one keeps to the trade', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  const calls = async (bodyColumns: number) => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns } })
+    expect(await ui.find({ type: 'Text', text: /^ocena: review, ryzyko/ })).toBeDefined()
+    const found = await Promise.all(MATES.map(mate => ui.find({ type: 'Text', text: MATE_VOICE[mate].motto })))
+    await ui.unmount()
+    return found.filter(element => element !== undefined).length
+  }
+  expect([await calls(80), await calls(60)]).toEqual([MATES.length, 0])
 })
 
 test('a low pane gives its rows to the modes and the horde first, then to the smith', async ($, on) => {

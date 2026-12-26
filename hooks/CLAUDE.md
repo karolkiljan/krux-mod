@@ -11,9 +11,10 @@ register.ts        wszystkie hooki moda; jedyny moduł, który zna `$`
 voice.ts           tryby i komenda `/krux`, słowa spinnera, sceny i podpisy narzędzi (`describeTool`), rodzaj roboty dla kroniki (`workOf`)
 shell.ts           komendy powłoki: co łańcuch robi (`shellKind`, `onlyReads`, `inBackground`, `isCommitCommand`), czy jego kod wyjścia mówi coś o robocie (`exitTells`), oraz rodzaj i cel dla pasa (`shellWork`)
 roster.ts          horda w jednej tabeli: fach, odmiana imienia, para do sporu w scenkach, typ subagenta, fartuch
+mate-voice.ts      gadka kumpli: linie dymka na każdy rodzaj roboty, zawołanie w panelu `/krux` i krok z celem (`mateStep`)
 outcome.ts         czy komenda w ogóle ruszyła (`hasRun`), wynik testów z wyjścia runnera (`testRun`), robota w tle (`isBackgroundToolCall`)
 lore.ts            kronika sesji: zdarzenia z wywołań narzędzi, z których orkowie biorą miny i ruch
-mood.ts            miny orków i teksty dymków w trakcie roboty
+mood.ts            miny orków, myśli Kruxa i wybór dymka w trakcie roboty
 crew.ts            przejścia sceny poza Kruxem (`crewAfter`): kumple, dymek, znaki dla płótna
 band.ts            plan pasa nad promptem (`bandPlan`)
 forge.ts           płótno `Client`: podłoga, marsz, wyprawy po sprzęt, kwatery, scenki, odwiedziny, obchód
@@ -96,7 +97,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `Underlay` | terminal na pełnym ekranie, tryb `tlo` | `Client` pod oknem, bez dołu ekranu (`FOOT_WITH_BAND`, `FOOT_BARE`); w bezruchu i przy `animacje off` stoi |
 | `Underlay` | terminal na pełnym ekranie, tryby `spacer` i `czat`, persona i `animacje` `on`, wolny pas obok odpowiedzi i wysokość od `SHAFT_MIN` | płótno `shaft.ts` przy prawej krawędzi rozmowy (`viewport`, więc obok otwartego panelu, nie pod nim), na kopalni, gdy jest i ona. Pomosty i drabiny stoją także przy robocie i zawsze nad miejscem na pas (`FOOT_WITH_BAND`), więc tura ich nie rusza, a Krux jest na nich tylko na spacerze |
 | `Pane` `kopalnia` | `/krux kopalnia` | żywy przekrój kopalni; za mały panel dostaje jedną linię, Desktop to samo płótno jako `Svg` |
-| `Pane` `krux` | `/krux` | kuźnia, przyciski trybów pod cyframi, spis hordy; w niskim panelu horda staje w dwóch kolumnach, a rysunek maleje i znika pierwszy |
+| `Pane` `krux` | `/krux` | kuźnia, przyciski trybów pod cyframi, spis hordy z fachem i, gdy jest na nie szerokość, z zawołaniem; w niskim panelu horda staje w dwóch kolumnach, a rysunek maleje i znika pierwszy |
 | `ui.fault` | płótno padło | nazwa modułu do `faulted`: miejsca tego modułu rysują sam tekst, linia do debug logu; po awarii spaceru Krux wraca do kuźni, po awarii szybu na dół rozmowy |
 
 ## Niezmienniki
@@ -106,7 +107,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 - Mod nie wpływa na robotę modelu poza personą: nic nie dokłada do promptu Morry, nie zatrzymuje tury, nie skraca odpowiedzi, nie woła modelu i nie uruchamia komend.
 - Persona mówi wprost, że głos to barwa, nie treść, i mieści się w 4500 znaków (test). Zasada, której brak nie psuje odpowiedzi, do niej nie wchodzi.
 - Zgody na narzędzia obsługuje wyłącznie silnik: mod nie rejestruje `tool.check`.
-- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
+- Orkowie nie komentują wyników: dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi. Wynik widać po minie i ruchu. Myśl Kruxa jest krótka i bez celu, bo cel stoi w podpisie. Kumpel mówi swój krok po swojemu, z celem na końcu, a ork bez imienia samym podpisem narzędzia (`tests/mate-voice.test.ts`). Kumplowi, którego nikt nie wysłał, mod nie przypisuje roboty: odwiedziny, obchód i scenki to sam rysunek, bez dymka z tekstem.
 - Kronika nie liczy roboty w tle, odczytów i czekania z kodem 1 ani komend, które nie ruszyły albo ktoś je zabił (odmowa, sygnał). Padłe testy i budowanie widoczne w wyjściu wygrywają z kodem 0, zielone podsumowanie testów przy kodzie 1 nie jest ani czerwone, ani zielone, a gdy podsumowania nie ma, decyduje kod wyjścia. Testy i budowanie w pętli, w `if`, w funkcji i za `!` nie dają zieleni, a czerwień tylko wtedy, gdy porażkę widać, bo kod wyjścia nic o nich nie mówi; commita w takim miejscu kronika nie liczy wcale (`tests/outcome.test.ts`, `tests/shell.test.ts`).
 - Znana luka: gdy porażki nie widać, bo utnie ją filtr (`npm test | tail -3`), trafi do pliku (`npm test > log; echo $?`) albo nikt nie zna jej słów (`make | tail` z `Error 1`), zostaje cudzy kod 0 i zieleń na wyrost. Reguła z listą podsumowań, w których runner sam dopisałby porażkę, była gotowa i wypadła (`git show be559c8`): zamieniała jedne pomyłki na inne. Naprawa wymaga innego pomysłu, nie następnego wzorca.
 
@@ -153,6 +154,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 
 ### Kumple
 
+- Charakter kumpla to rysunek: gest, czynność, dymek i zawołanie. Model go nie widzi, a prompty z `agents/`, zlecenia i raporty są neutralne (test), więc na jego robotę nic z tego nie wpływa.
 - Na scenie gra sześciu, typ subagenta ma trzech: Niuch, Piryt i Młot. Grom, Ochra i Lont chodzą jako `general-purpose` z imieniem na początku opisu, bo własny prompt nic im nie dawał, a kosztował miejsce na liście typów.
 - Plik z `agents/` to cały prompt systemowy kumpla: cel, najkrótsza droga do dowodu, granice i luka na końcu raportu. Bez limitów tur i słów, bez nakazów ponownego sprawdzania. Żaden nie dostaje narzędzi edycji (test).
 - Niuch i Młot chodzą na `haiku`, Piryt na modelu sesji (`inherit`) i bez `effort`, bo pole nadpisuje poziom sesji.

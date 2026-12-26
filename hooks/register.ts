@@ -10,6 +10,7 @@ import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
 import { EMPTY_LORE, recordTool } from './lore'
+import { MATE_VOICE } from './mate-voice'
 import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
 import { MORRA_COLOR } from './palette'
@@ -63,8 +64,10 @@ const PANE_ROWS = 21
 const PANE_FIXED = 5
 // Komórka przycisku trybu w panelu `/krux`: najdłuższy „2: animacje: off” i oddech.
 const MODE_CELL = 18
-// Komórka kumpla w dwóch kolumnach hordy: imię i najdłuższy fach.
+// Komórka kumpla w hordzie: imię i najdłuższy fach, a za nimi zawołanie, gdy panel jest na nie dość szeroki.
 const HORDE_CELL = 34
+const TRADE_COLUMNS = 26
+const MOTTO_COLUMNS = 30
 // Tabliczki, kreska bloków, pas i płótno kuźni liczą siatkę znaków terminala:
 // pusty wiersz nad wiadomością, piksele z półbloków. Desktop rysuje je krzywo
 // (tabliczka na tekście, piksele z przerwami), więc stoją tylko w terminalu.
@@ -1082,6 +1085,8 @@ export const register: Register = on => {
     const isRoomy = e.props.bodyColumns >= 2 * HORDE_CELL + 2
     const spare = (hordeRows: number) => e.props.scroll.bodyRows - PANE_FIXED - buttonRows - hordeRows
     const isPaired = isRoomy && spare(MATES.length) < 4
+    const mateCell = HORDE_CELL + MOTTO_COLUMNS
+    const hasMotto = e.props.bodyColumns >= (isPaired ? 2 * mateCell + 2 : mateCell)
     const left = spare(isPaired ? Math.ceil(MATES.length / 2) : MATES.length)
     const scale = left >= 7 && e.props.bodyColumns >= forgeColumns('pane', 2) + 2 ? 2 : 1
     // Ogień czuje robotę: pełny w turze, żar w spoczynku, dym, gdy Krux zły po smrodzie.
@@ -1131,8 +1136,12 @@ export const register: Register = on => {
                   key: `orc-${mate}`,
                   flexDirection: 'row',
                   columnGap: 1,
-                  ...(isPaired ? { width: HORDE_CELL } : {}),
-                  children: [Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(6)] }), Text({ dimColor: true, wrap: 'truncate-end', children: [ROSTER[mate].trade] })],
+                  ...(isPaired ? { width: hasMotto ? mateCell : HORDE_CELL } : {}),
+                  children: [
+                    Text({ color: PALETTE.g!, bold: true, children: [mate.padEnd(6)] }),
+                    Text({ dimColor: true, wrap: 'truncate-end', children: [ROSTER[mate].trade.padEnd(hasMotto ? TRADE_COLUMNS : 0)] }),
+                    ...(hasMotto ? [Text({ wrap: 'truncate-end', children: [MATE_VOICE[mate].motto] })] : []),
+                  ],
                 }),
               ),
             }),

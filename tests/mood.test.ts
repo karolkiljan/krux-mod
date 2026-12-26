@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { EMPTY_LORE, recordTool } from '../hooks/lore'
-import { CALM, FADE_TOOLS, bubbleFor, mateIn, mateMoodAfter, mateOfType, mateStep, moodsAfter, moodsTick } from '../hooks/mood'
+import { CALM, FADE_TOOLS, bubbleFor, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from '../hooks/mood'
 import { describeTool } from '../hooks/voice'
 
 const failed = recordTool(EMPTY_LORE, 'Bash', { command: 'npm test' }, true, 'Exit code 1').lore
@@ -172,12 +172,6 @@ test('a horde agent type names its mate, other agent types leave the name to the
   for (const type of ['general-purpose', 'Explore', 'niuch', 'krux:niuch', 'krux-mod:Niuch', 'krux-mod:lont', undefined]) {
     expect([type, mateOfType(type)]).toEqual([type, null])
   }
-})
-
-test('a mate step names the tool and its target, never Krux', async () => {
-  const text = mateStep(describeTool('Grep', { pattern: 'lore' }, 0))
-  expect(text).toBe('węszyć lore')
-  expect(text.startsWith('Krux')).toBe(false)
 })
 
 test('a mate step beats the thought of Krux, and the thought stays short: the caption names the target', async () => {

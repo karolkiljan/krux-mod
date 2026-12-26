@@ -4,6 +4,7 @@ import type { KruxCrew, KruxHordeMember } from '../types'
 import { CAPTION_COLUMNS, CAPTION_GAP, STAGE_MAX, bandPlan } from '../hooks/band'
 import type { BandInput } from '../hooks/band'
 import { EMPTY_CREW, crewAfter } from '../hooks/crew'
+import { MATE_VOICE } from '../hooks/mate-voice'
 import { CALM, EVENT_HOLD_MS } from '../hooks/mood'
 import { ANNEX_MAX, ANNEX_MIN, hasHearth } from '../hooks/sprites'
 import { describePhase, describeTool } from '../hooks/voice'
@@ -69,7 +70,7 @@ test('between tools Krux thinks and writes where he stands, and only a long phas
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describeTool('Grep', { pattern: 'x' }), startedAt: 9_500 } }, 0)
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describePhase('write', 0), startedAt: 9_900 } }, 0)
   expect(crew.members[0]).toMatchObject({ scene: 'torch', startedAt: 9_500 })
-  expect(crew.bubble!.text).toBe('skrobać odpowiedź')
+  expect(MATE_VOICE.Niuch.lines.write).toContain(crew.bubble!.text)
   // Z ławy po czekaniu wstaje.
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: { ...describeTool('Bash', { command: 'sleep 60' }), startedAt: 10_000 } }, 0)
   expect(crew.members[0]!.scene).toBe('wait')
@@ -238,7 +239,7 @@ test('an event leaves a cue for the canvas and no words, on stage or off', async
 test('a mate step takes the bubble and Krux’s own tool ends it', async () => {
   let crew: KruxCrew = crewAfter(EMPTY_CREW, { kind: 'spawn', member: MLOT }, 0)
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a2', doing: describeTool('Bash', { command: 'npm test' }, 0) }, 0)
-  expect(crew.bubble).toEqual({ kind: 'step', key: 'a2', speaker: 'Młot', text: 'bić próbę stali npm test' })
+  expect(crew.bubble).toEqual({ kind: 'step', key: 'a2', speaker: 'Młot', text: `${MATE_VOICE.Młot.lines.test[0]} npm test` })
   expect(crew.members[0]!.scene).toBe('test')
   expect(crewAfter(crew, { kind: 'own-tool', event: 'test-fail' }, 1_000).bubble).toBe(null)
   expect(crewAfter(crew, { kind: 'own-tool', event: null }, 1_000).bubble).toBe(null)
@@ -255,7 +256,7 @@ test('a mate’s own result moves the mate and keeps his step, an unknown agent 
 test('a mate handing back the report says so, not the engine tool name', async () => {
   let crew: KruxCrew = crewAfter(EMPTY_CREW, { kind: 'spawn', member: NIUCH }, 0)
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: describeTool('SubagentHandback', {}, 0) }, 0)
-  expect(crew.bubble).toEqual({ kind: 'step', key: 'a1', speaker: 'Niuch', text: 'oddawać meldunek' })
+  expect(crew.bubble).toEqual({ kind: 'step', key: 'a1', speaker: 'Niuch', text: MATE_VOICE.Niuch.lines.report[0]! })
   expect(crew.members[0]!.scene).toBe('read')
 })
 

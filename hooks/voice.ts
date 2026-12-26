@@ -292,6 +292,9 @@ export function workOf(tool: string, input: Record<string, unknown>): ToolWork |
   return null
 }
 
+// Oddanie raportu: po tym podpisie `mate-voice.ts` poznaje, że kumpel ma na to własną linię.
+export const HANDBACK_VERB = 'Krux oddawać meldunek'
+
 // Co kowal robi przy danym narzędziu. Zawsze Krux, nigdy kumpel: kumpel dostaje
 // robotę tylko wtedy, gdy ktoś go naprawdę wysłał (Agent). `seed` wybiera synonim,
 // żeby ta sama robota nie brzmiała w kółko tak samo; 0 daje słowo podstawowe.
@@ -331,7 +334,7 @@ export function describeTool(tool: string, input: Record<string, unknown>, seed 
       return { verb: pick(LISTING, seed), target: '', scene: 'plan' }
     // Kumpel oddaje raport tym narzędziem silnika: zwija zwój, zaraz go rzuci.
     case 'SubagentHandback':
-      return { verb: 'Krux oddawać meldunek', target: '', scene: 'read' }
+      return { verb: HANDBACK_VERB, target: '', scene: 'read' }
     case 'TaskOutput':
     case 'ReadNotifications':
       return { verb: 'Krux czytać wieści z tła', target: '', scene: 'read' }
