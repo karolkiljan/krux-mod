@@ -82,6 +82,9 @@ const FOOT_BARE = 7
 const CHAT_HEAD = 8
 const CHAT_HEAD_COLUMNS = 100
 const chatGap = (columns: number) => Math.floor(columns / 6)
+// Kolumny kreski (`quote` ma pustą kolumnę także z prawej) i tabliczki przy odpowiedzi.
+const RULE = 2
+const PLATE = 7
 // Węższe okno zostawia logo silnikowi.
 const WELCOME_COLUMNS = 40
 // Co tyle sprawdzamy, czy wysłani kumple jeszcze żyją. Czekający na własnego agenta albo robotę
@@ -856,38 +859,57 @@ export const register: Register = on => {
     return next({ ...e, props: { ...e.props, modes: [...e.props.modes, 'krux'] } })
   })
 
-  // Tabliczki w transkrypcie: kto mówi. Sam rysunek, model ich nie czyta.
-  // Silnik stawia pusty wiersz nad wiadomością; tabliczka leży na nim (margines `-1`), więc nie
-  // dokłada własnego wiersza. Kolumna jest odwrócona, bo pusty wiersz kreski zamalowałby tabliczkę
-  // narysowaną przed nim. Bez `absolute`: silnik trzyma taki element na ekranie, więc przy
-  // odpowiedzi wyższej niż ekran tabliczka zjadała początek pierwszego widocznego wiersza.
-  // Każdy blok odpowiedzi stoi przy kresce w kolorze Kruxa (`quote`: krawędź
-  // z lewej), więc długa rozmowa dzieli się na bloki; pierwszy dostaje tabliczkę.
+  // Tabliczki w transkrypcie: kto mówi. Sam rysunek, model ich nie czyta. Bez `absolute`: silnik trzyma
+  // taki element na ekranie, więc przy odpowiedzi wyższej niż ekran tabliczka zjadała początek pierwszego
+  // widocznego wiersza.
+  // Każdy blok odpowiedzi stoi przy kresce w kolorze Kruxa (`quote`: krawędź z lewej), więc długa rozmowa
+  // dzieli się na bloki. Pierwszy dostaje tabliczkę na pustym wierszu, który silnik stawia nad wiadomością.
+  // W widoku ctrl+o tego wiersza nie ma, bo stoi tam godzina i model, a hook nie wie, który widok rysuje.
+  // Dlatego odpowiedź silnika stoi nietknięta, a kreska, tabliczka i głowa wiszą obok, na szynie. Jej początek
+  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface !== GRID_SURFACE || !(await read($, modes)).persona) return next(e)
+    if (e.surface !== GRID_SURFACE) return next(e)
+    const { persona, czat } = await read($, modes)
+    if (!persona) return next(e)
     const theirs = await next(e)
+    const gauge = await next({ ...e, props: { ...e.props, text: '▎', isFirstOfReply: false } })
     const { Box, Text } = $.ui.resolve(e)
-    if ((await read($, modes)).czat) {
-      // Bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi w wierszu
-      // na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
-      const columns = e.viewport?.columns ?? 0
-      const hasRoom = columns >= CHAT_HEAD_COLUMNS
-      const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
-      const bubble = Box({ key: 'bubble', flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginRight: chatGap(columns), marginLeft: hasRoom && !opens ? CHAT_HEAD : 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], children: [Box({ marginTop: -1, children: [theirs] })] })
-      if (!hasRoom || !opens) return bubble
+    const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
+    // Tryb `czat` jest bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi
+    // w wierszu na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
+    const columns = e.viewport?.columns ?? 0
+    const gap = czat ? chatGap(columns) : 0
+    const hasRoom = czat && columns >= CHAT_HEAD_COLUMNS
+    const head = hasRoom && opens ? CHAT_HEAD : 0
+    // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
+    const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)] })]
+    if (head > 0) {
       // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
       // głowy wystawałby pod tekst i trafiał do schowka.
       const text = e.props.text.trim()
-      const room = columns - chatGap(columns) - CHAT_HEAD - 6
+      const room = columns - gap - CHAT_HEAD - 6
       const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
       const rows = walkerRows(0, 'Krux')
-      const head = Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) })
-      return Box({ flexDirection: 'row', children: [head, bubble] })
+      rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) }))
+    } else if (opens && !czat) {
+      // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę. Marginesy zdejmują jej szerokość z szyny.
+      rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, marginRight: RULE - PLATE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
     }
-    const block = Box({ borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], marginBottom: -1, children: [Box({ marginTop: -1, children: [theirs] })] })
-    if (!e.props.isFirstOfReply || !claimPlate(e.requestId)) return block
-    const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] })
-    return Box({ flexDirection: 'column-reverse', children: [block, plate] })
+    return Box({
+      key: 'reply',
+      flexDirection: 'row',
+      marginLeft: hasRoom && !opens ? CHAT_HEAD : 0,
+      marginRight: gap,
+      children: [
+        Box({
+          flexDirection: 'column',
+          flexShrink: 0,
+          marginRight: 1 - RULE,
+          children: [Box({ marginLeft: head, marginBottom: -2, children: [gauge] }), Box({ flexDirection: 'row', flexGrow: 1, children: rail })],
+        }),
+        Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, marginRight: 1, children: [theirs] }),
+      ],
+    })
   })
 
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {

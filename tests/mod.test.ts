@@ -1551,6 +1551,17 @@ test('session start registers the /krux command under its own name', async ($, o
 
 const REPLY = { plugin: 'krux-mod', component: 'AssistantMessage', requestId: 'm1' } as const
 
+// Propsy Boxów nad tekstem, od korzenia drzewa; `null`, gdy tekstu w nim nie ma.
+function boxesOver(node: unknown, text: string): Record<string, unknown>[] | null {
+  if (typeof node === 'string') return node === text ? [] : null
+  const { props = {}, children = [] } = (node ?? {}) as { props?: Record<string, unknown>; children?: readonly unknown[] }
+  for (const child of children) {
+    const over = boxesOver(child, text)
+    if (over !== null) return [props, ...over]
+  }
+  return null
+}
+
 test('a reply opens under the Krux nameplate, only on its first block', async ($, on) => {
   engine(on, new Map())
   await start($)
@@ -1590,10 +1601,13 @@ test('a nameplate lies on the engine’s blank row, scrolls away with its messag
   await start($)
   const reply = await $.ui.mount({ ...REPLY, surface: 'terminal', props: { text: 'Build pad.', isFirstOfReply: true } })
   const plate = (await reply.find({ key: 'nameplate' }))?.props
-  expect(plate).toMatchObject({ height: 1, marginBottom: -1 })
+  expect(plate).toMatchObject({ height: 1 })
   // `absolute` trzymało tabliczkę na górze ekranu, na tekście odpowiedzi wyższej niż ekran.
   expect(plate?.position).toBeUndefined()
-  expect((await reply.find({ type: 'Box' }))?.props.flexDirection).toBe('column-reverse')
+  // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę narysowaną wcześniej.
+  const keys = (await reply.findAll({ type: 'Box' })).map(box => box.key)
+  expect(keys.indexOf('rule')).toBeGreaterThan(-1)
+  expect(keys.indexOf('nameplate')).toBeGreaterThan(keys.indexOf('rule'))
   const own = await $.ui.mount({
     plugin: 'krux-mod',
     surface: 'terminal',
@@ -1604,6 +1618,25 @@ test('a nameplate lies on the engine’s blank row, scrolls away with its messag
   expect((await own.find({ key: 'nameplate' }))?.props).toMatchObject({ height: 1, marginBottom: -1 })
 })
 
+// Widok ctrl+o nie ma pustego wiersza nad odpowiedzią. Kreska na niego liczyła i zasłaniała pierwszy wiersz
+// tekstu, więc odpowiedź na jeden wiersz znikała cała.
+test('a reply stays where the engine puts it, and the edge beside it is measured, not guessed', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  for (const mode of ['czat off', 'czat on']) {
+    await command($, mode)
+    for (const isFirstOfReply of [true, false]) {
+      const ui = await $.ui.mount({ ...REPLY, requestId: `${mode} ${isFirstOfReply}`, surface: 'terminal', viewport: { columns: 144, rows: 40 }, props: { text: 'Build pad.', isFirstOfReply } } as never)
+      const tree = await ui.drawn()
+      await ui.unmount()
+      const moved = (text: string) => boxesOver(tree, text)?.filter(({ marginTop, marginBottom, width, height }) => [marginTop, marginBottom, width, height].some(size => size !== undefined))
+      expect(moved('Build pad.')).toEqual([])
+      // Miarka to osobna odpowiedź na jeden znak: stoi nad kreską i ma jej kolumnę, więc kreska ją zasłania.
+      expect(moved('▎')).toEqual([{ marginBottom: -2, marginLeft: mode === 'czat on' && isFirstOfReply ? 8 : 0 }])
+    }
+  }
+})
+
 test('chat mode puts Krux on the left and Morra on the right, draws nothing a copy would take, and is off by default', async ($, on) => {
   engine(on, new Map())
   await start($)
@@ -1611,28 +1644,30 @@ test('chat mode puts Krux on the left and Morra on the right, draws nothing a co
     const props = component === 'AssistantMessage' ? { text, isFirstOfReply } : { text, origin: { kind: 'composer' }, isExpanded: false }
     const ui = await $.ui.mount({ plugin: 'krux-mod', component, requestId, surface: 'terminal', viewport: { columns, rows: 40 }, props } as never)
     const boxes = await ui.findAll({ type: 'Box' })
+    const tree = await ui.drawn()
     const found = {
-      bubble: (await ui.find({ key: 'bubble' }))?.props,
+      block: (await ui.find({ key: component === 'AssistantMessage' ? 'reply' : 'bubble' }))?.props,
       headRows: boxes.filter(box => String(box.key).startsWith('krux-')).length,
       hasPlate: boxes.some(box => box.key === 'nameplate'),
       // Ramka dookoła trafiałaby do schowka; kreskę z lewej silnik pomija.
-      borders: boxes.map(box => box.props.borderStyle).filter(Boolean),
-      // Silnik odrzuca `width` nad własną treścią; stałą szerokość ma tylko głowa.
-      widths: boxes.filter(box => box.props.width !== undefined).length,
+      borders: boxes.filter(box => box.props.borderStyle !== undefined).map(box => [box.props.borderStyle, box.props.borderColor]),
+      // Silnik odrzuca `width` nad własną treścią.
+      isSized: boxesOver(tree, text)?.some(props => props.width !== undefined),
     }
     await ui.unmount()
     return found
   }
-  expect((await draw('AssistantMessage', 'off', 144)).bubble).toBeUndefined()
+  const edge = [['quote', SPEAKER_COLOR.Krux]]
+  expect(await draw('AssistantMessage', 'off', 144)).toMatchObject({ block: { marginRight: 0, marginLeft: 0 }, headRows: 0, hasPlate: true, borders: edge, isSized: false })
   await command($, 'czat on')
-  expect(await draw('AssistantMessage', 'a1', 144)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 0, borderColor: SPEAKER_COLOR.Krux }, headRows: 2, hasPlate: false, borders: ['quote'], widths: 1 })
+  expect(await draw('AssistantMessage', 'a1', 144)).toMatchObject({ block: { marginRight: 24, marginLeft: 0 }, headRows: 2, hasPlate: false, borders: edge, isSized: false })
   // Dalszy blok: bez głowy, ale równo z pierwszym.
-  expect(await draw('AssistantMessage', 'a2', 144, 'Dalej.', false)).toMatchObject({ bubble: { marginRight: 24, marginLeft: 8 }, headRows: 0, widths: 0 })
+  expect(await draw('AssistantMessage', 'a2', 144, 'Dalej.', false)).toMatchObject({ block: { marginRight: 24, marginLeft: 8 }, headRows: 0, hasPlate: false, borders: edge })
   // Jeden wiersz tekstu ma obok siebie jeden wiersz głowy; długi akapit zawija się i ma całą.
   expect((await draw('AssistantMessage', 'a3', 144, 'Build pad.')).headRows).toBe(1)
   expect((await draw('AssistantMessage', 'a4', 144, 'Build pad. '.repeat(20))).headRows).toBe(2)
-  expect(await draw('AssistantMessage', 'a5', 80)).toMatchObject({ bubble: { marginRight: 13, marginLeft: 0 }, headRows: 0, widths: 0 })
-  expect(await draw('UserMessage', 'u1', 80)).toMatchObject({ bubble: { alignSelf: 'flex-end', marginLeft: 13 }, hasPlate: false, borders: [], widths: 0 })
+  expect(await draw('AssistantMessage', 'a5', 80)).toMatchObject({ block: { marginRight: 13, marginLeft: 0 }, headRows: 0, isSized: false })
+  expect(await draw('UserMessage', 'u1', 80)).toMatchObject({ block: { alignSelf: 'flex-end', marginLeft: 13 }, hasPlate: false, borders: [], isSized: false })
 })
 
 test('the reply edge takes the colour of the event: red after a failed run, green after a green one, and old blocks keep theirs', async ($, on) => {

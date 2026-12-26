@@ -119,11 +119,12 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 
 - `$` dostają tylko funkcje najwyższego poziomu `register.ts`; reszta to czyste moduły testowane przez swoje interfejsy.
 - Ścieżki `Client` i `Shader` oraz matchery w `on` to literały: silnik i `claude plugin validate` czytają je ze źródła.
-- Hooki nie mają `.catch`: awarię przed `next` silnik pomija, po `next` zostawia wynik. Hook nie woła `next` drugi raz. Własne błędy powtarzalne idą przez `debug`.
+- Hooki nie mają `.catch`: awarię przed `next` silnik pomija, po `next` zostawia wynik. Hook nie woła `next` drugi raz; wyjątkiem jest miarka w `AssistantMessage`, bo tam `next` tylko rysuje. Własne błędy powtarzalne idą przez `debug`.
 - Żaden przodek treści silnika (`next(e)`) nie ma `width`: silnik odrzuca takie drzewo, a `claude plugin test` tego nie widzi.
 - Zaznaczenie myszą na pełnym ekranie kopiuje każdy znak poza tłem i tym, co stoi w wierszu na lewo od treści odpowiedzi; `noSelect` silnik odrzuca, a `ui.copy` przy myszy nie biegnie. Dlatego `czat` nie ma ramek, tabliczek ani znaków z prawej, a głowa nie wystaje pod tekst (zrzut TUI).
-- W renderze nie wolno zapisać stanu, więc tabliczka na turę i mina bloku żyją w pamięci modułu, po `requestId`. Ramka `quote` dokłada pusty wiersz nad i pod: stąd marginesy `-1`.
-- W transkrypcie nie ma `position: 'absolute'`: silnik trzyma taki element na ekranie, więc przy odpowiedzi wyższej niż ekran tabliczka wchodziła na jej tekst (test, zrzut TUI). Tabliczka idzie ostatnia w kolumnie `column-reverse`, bo pusty wiersz ramki zamalowałby ją, narysowaną wcześniej.
+- W renderze nie wolno zapisać stanu, więc tabliczka na turę i mina bloku żyją w pamięci modułu, po `requestId`.
+- Nic nie przesuwa ani nie zasłania odpowiedzi silnika. Zwykle stoi nad nią pusty wiersz, ale w widoku ctrl+o jest tam godzina i model, a `AssistantMessage` nie mówi, który widok rysuje (`isExpanded` ma tylko `UserMessage`, i to także przy `--verbose`, gdzie pusty wiersz jest). Kreska, tabliczka i głowa stoją więc na szynie obok, a jej początek odmierza `gauge`: druga odpowiedź, na jeden znak, schowany pod kreską. Ramka `quote` dokłada pusty wiersz nad i pod, stąd ujemne marginesy szyny. Po zmianie obejrzeć oba widoki, bo `claude plugin test` farby nie widzi (zrzut TUI, `key:ctrl-o`).
+- W transkrypcie nie ma `position: 'absolute'`: silnik trzyma taki element na ekranie, więc przy odpowiedzi wyższej niż ekran tabliczka wchodziła na jej tekst (test, zrzut TUI). Tabliczkę rysuje się po kresce, bo pusty wiersz ramki by ją zamalował.
 - Silnik odpina `Client` po 3 zapisach stanu bez tyknięcia i odrzuca drzewo ponad 100 000 znaków; dokument `Svg` ma limit 131 072 (testy).
 - Tryb żyje pod własnym kluczem `mode.<tryb>`, żeby dwie sesje nie nadpisały sobie różnych trybów. Przełącznik bez `on`/`off` odwraca to, co pokazuje ta sesja.
 - Motyw sesji jest jeden: mod stawia go tylko w trybie `tlo`, a zdejmuje tylko na `/krux tlo off`. Dźwięk to część motywu, więc `dzwiek` bez `tlo` nic nie robi; silnik, który nie zna `sound`, dostaje samo tło. Kopalnia jest ciemna, więc motyw wymusza ciemny schemat kolorów.
