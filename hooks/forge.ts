@@ -3,8 +3,8 @@ import type { ClientModule } from 'claude-code'
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
 import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
-import { FINE_COLORS, fineScene } from './fine-scene'
-import type { Standing } from './fine-scene'
+import { FINE_COLORS, SKULL_ROW, fineBubble, fineScene, skullCells } from './fine-scene'
+import type { Sign, Standing } from './fine-scene'
 import { octantRuns } from './octant'
 import { calmed, draw, walker } from './stage'
 import type { Frame } from './stage'
@@ -38,7 +38,7 @@ export type ForgeProps = {
   annex?: number
   // Trzy wiersze nad sceną na dymek, puste, gdy nikt nie mówi: wysokość stoi.
   bubbleRows: boolean
-  // Terminal sam rysuje oktanty: pokój w drobnych znakach, o wiersz wyższy.
+  // Terminal sam rysuje oktanty: pokój w drobnych znakach.
   fine?: boolean
   orcs: ForgeOrc[]
   bubble: { key: string; text: string; speaker: KruxSpeaker } | null
@@ -1020,9 +1020,9 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   const deep: Far[] = []
   const standsAt: Record<string, number> = {}
   // Znaki nad głowami: małe dymki z obrazkiem, w wierszach ściany tuż nad orkiem.
-  const signs: Far[] = []
+  const signs: Sign[] = []
   const crownOf = (rows: readonly string[]) => Math.max(0, rows.findIndex(row => /[gG]{4}/u.test(row)))
-  const signAt = (rows: readonly string[], head: number, body: readonly string[]) => signs.push({ rows, x: head, y: H_FLOOR + crownOf(body) - EMOTE_ROWS })
+  const signAt = (rows: readonly string[], head: number, body: readonly string[]) => signs.push({ rows, x: head, y: H_FLOOR + crownOf(body) - EMOTE_ROWS, floor: true })
   const crownsAt: Record<string, readonly string[]> = {}
   // Głowa mówcy: ogonek dymka celuje w nią, a ramka stoi nad jego miejscem na podłodze.
   const headsAt: Record<string, number> = {}
@@ -1296,7 +1296,8 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   const quiet = deepIn || signing
   const talking = said !== null && speaker !== undefined && speaker.leftAt === null && !quiet && !waiting(speaker, frame) ? said : null
   const spoken = talking === null ? '' : props.still ? talking.text : graphemes(talking.text).slice(0, Math.max(1, (frame - speech.at + 1) * 3)).join('')
-  const bubbleText = talking !== null ? bubbleAt(spoken, standsAt[said!.key] ?? speaker!.home, width, headsAt[said!.key] ?? standsAt[said!.key] ?? speaker!.home) : props.variant === 'band' && props.bubbleRows ? [' ', ' ', ' '] : []
+  // Drobny ork sięga czubkiem dolnego wiersza dymka, więc dymek staje obok niego.
+  const bubbleText = talking !== null && fine ? fineBubble(spoken, talking.text, standsAt[said!.key] ?? speaker!.home, width) : talking !== null ? bubbleAt(spoken, standsAt[said!.key] ?? speaker!.home, width, headsAt[said!.key] ?? standsAt[said!.key] ?? speaker!.home) : props.variant === 'band' && props.bubbleRows ? [' ', ' ', ' '] : []
   const bubbleColor = talking === null ? {} : { color: SPEAKER_COLOR[talking.speaker] }
   // Ramka w kolorze mówcy, tekst w kolorze tekstu terminala: fartuch Groma czy szary orka
   // bez imienia są na ciemnym tle nieczytelne, iskra Kruxa na jasnym też. Mówcę zdradza ramka i imię.
@@ -1315,7 +1316,20 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
       }),
     )
   const row = (key: string, children: ReturnType<typeof texts>) => Box({ key, flexDirection: 'row', children })
+  // Dolna ramka dymka z przerwami tam, gdzie stoi głowa.
+  const behindHeads = (runs: readonly Run[], line: string, left: number, right: number, heads: ReadonlySet<number>) => {
+    const pieces: ReturnType<typeof texts> = []
+    for (let from = left; from < right;) {
+      const isHead = heads.has(from)
+      let to = from + 1
+      while (to < right && heads.has(to) === isHead) to += 1
+      pieces.push(...(isHead ? texts(sliceRuns(runs, from, to)) : [Text({ ...bubbleColor, children: [line.slice(from, to)] })]))
+      from = to
+    }
+    return pieces
+  }
   if (room) {
+    const heads = fine && talking !== null ? skullCells(placed) : null
     // Górne wiersze to ściana; dymek przecina je, a po bokach ściana biegnie dalej.
     return Box({
       flexDirection: 'column',
@@ -1324,7 +1338,8 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
         if (line === null) return row(y < 3 ? `bubble-${y}` : `row-${y - 3}`, texts(runs))
         const left = line.length - line.trimStart().length
         const right = width - (line.length - line.trimEnd().length)
-        return row(`bubble-${y}`, [...texts(sliceRuns(runs, 0, left)), ...bubbleRow(line.trim(), y), ...texts(sliceRuns(runs, right, width + annex))])
+        const inside = heads === null || y !== SKULL_ROW ? bubbleRow(line.trim(), y) : behindHeads(runs, line, left, right, heads)
+        return row(`bubble-${y}`, [...texts(sliceRuns(runs, 0, left)), ...inside, ...texts(sliceRuns(runs, right, width + annex))])
       }),
     })
   }
