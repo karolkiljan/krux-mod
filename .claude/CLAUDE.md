@@ -28,7 +28,7 @@ Ten plik nie stoi w korzeniu, bo `claude plugin validate --strict` odrzuca `CLAU
 - `.claude-plugin/types/` pisze silnik przy każdym załadowaniu z `--plugin-dir`: nie edytować, jest w `.gitignore`.
 - Instrukcje dla modelu piszemy poprawną polszczyzną, głos niosą pary przykładów w `voice/persona.md`. Przykład łamie ramę zdania, nie dane: negacja, liczby, ścieżki i komunikaty błędów zostają dosłowne.
 - Model kopiuje powierzchnię przykładów. Dlatego przykłady nie powtarzają formuły zamknięcia, nie podsuwają gotowych zdań o sprawdzeniu, nie dają Morrze ani kumplom rodzaju, a cytat zamyka znak ASCII `"` (testy).
-- Nowy kumpel: wpis w `ROSTER`, gadka w `MATE_VOICE`, imię w `KruxMate`, wzmianka w personie i w skillu. Własny plik w `agents/` tylko wtedy, gdy osobny prompt coś daje; opisy razem najwyżej 400 znaków.
+- Nowy kumpel: wpis w `ROSTER`, gadka w `MATE_VOICE`, pogaduchy w `GOSSIP`, imię w `KruxMate`, wzmianka w personie i w skillu. Własny plik w `agents/` tylko wtedy, gdy osobny prompt coś daje; opisy razem najwyżej 400 znaków.
 - Nowy tryb: wpis w `MODES`, `DEFAULT_MODES`, `types/index.d.ts` i w pomocy `/krux`.
 - W `$.store` leżą wyłącznie tryby, każdy pod `mode.<tryb>`; reszta żyje w `$.state` sesji.
 - Wersja stoi tylko w `.claude-plugin/plugin.json`, wpis w `marketplace.json` jej nie ma.

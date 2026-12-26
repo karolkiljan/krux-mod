@@ -1,5 +1,6 @@
 // Gadka kumpli: jak każdy z hordy mówi w dymku i w panelu `/krux`. To sam rysunek: model tych słów
-// nie widzi, a zlecenia, prompty z `agents/` i raporty kumpli zostają neutralne.
+// nie widzi, a zlecenia, prompty z `agents/` i raporty kumpli zostają neutralne. Co kumpel mówi
+// w spoczynku przy kuflu, stoi w `gossip.ts`.
 //
 // Linia dymka mówi, co kumpel robi, nigdy co z tego wyszło. Cel (plik, wzorzec, komenda) dochodzi
 // na jej końcu, ale zapowiedź narzędzia jeszcze go nie zna, więc linia ma sens także bez niego.

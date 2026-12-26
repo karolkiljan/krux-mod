@@ -18,6 +18,7 @@ import { WATCH_ACTS } from './acts/watch'
 import { WRITE_ACTS } from './acts/write'
 import { NAMELESS_APRON, dress } from './apron'
 import type { Face } from './apron'
+import { GOSSIP_REPLIES, GOSSIP_SAYS } from './gossip'
 import { PALETTE } from './palette'
 import { MATES, ROSTER } from './roster'
 import { GESTURES, glance } from './fidget'
@@ -1095,15 +1096,17 @@ export function errandPose(t: number, from: number, route: ErrandRoute, face: Fa
 // sobie dłonie. `council`: narada nad mapą. `show`: gość pokazuje sztabkę, gospodarz ją ocenia.
 // `chat`: posiady, obaj przykucają i gadają na zmianę znakami nad głową. `dice`: kości rzucane
 // na podłogę między nimi. `peek`: gość zagaduje o robotę, gospodarz tłumaczy, gość kiwa z uznaniem.
-export type DuetKind = 'fence' | 'pass' | 'highfive' | 'argue' | 'toast' | 'tale' | 'debate' | 'council' | 'show' | 'chat' | 'dice' | 'peek'
+// `gossip`: pogaduchy w spoczynku, toast na siedząco, przy którym obaj mówią słowami (`gossip.ts`).
+export type DuetKind = 'fence' | 'pass' | 'highfive' | 'argue' | 'toast' | 'tale' | 'debate' | 'council' | 'show' | 'chat' | 'dice' | 'peek' | 'gossip'
 export const DUET_GAP = 14
 export const DUET_FRAMES = 32
-// Posiady i kości trwają dłużej niż zwykła scenka: orkowie siadają, gadają i dopiero wstają.
+// Posiady, kości i pogaduchy trwają dłużej niż zwykła scenka: orkowie siadają, gadają i dopiero wstają.
 export const CHAT_FRAMES = 64
 export const DICE_FRAMES = 44
+export const GOSSIP_FRAMES = 88
 
 export function duetFrames(kind: DuetKind): number {
-  return kind === 'chat' ? CHAT_FRAMES : kind === 'dice' ? DICE_FRAMES : DUET_FRAMES
+  return kind === 'chat' ? CHAT_FRAMES : kind === 'dice' ? DICE_FRAMES : kind === 'gossip' ? GOSSIP_FRAMES : DUET_FRAMES
 }
 
 // Znak nad głową: mały biały dymek z jednym obrazkiem zamiast słów. Orkowie gadają nim między
@@ -1151,9 +1154,10 @@ const HIGH_GUEST = raised(pad(draw([stander('right'), 0, 0], at('g', 6, 2), at('
 const MUG: Frame = ['j', 'h']
 export const MUGS: Frame = ['jj', 'hh']
 // Od tej klatki toastu kufel leci do Kruxa albo jest w jego dłoni; od `TOAST_RETURN` obaj
-// trzymają kufle nisko, a potem Krux oddaje swój gościowi.
+// trzymają kufle nisko, a potem Krux oddaje swój gościowi. Pogaduchy oddają go tak samo.
 export const TOAST_HELD = 2
 export const TOAST_RETURN = 26
+export const GOSSIP_RETURN = GOSSIP_FRAMES - (DUET_FRAMES - TOAST_RETURN)
 const DRINK_HOST = pad(draw([stander('right'), 0, 0], at('g', 6, 3)))
 const DRINK_GUEST = raised(DRINK_HOST)
 
@@ -1289,6 +1293,60 @@ function peek(t: number): DuetFrame {
   return { host: t >= 23 ? proud(RIGHT('')) : RIGHT(''), guest: proud(t % 4 < 2 ? GUEST('') : HIGH_GUEST), prop: [], signs: sign('guest', 'heart', t, 21, 28) }
 }
 
+// Toast: gość przynosi dwa kufle i podaje jeden, w górę, stuk nad środkiem z rozpryskiem piany, łyk
+// przy pysku, a na koniec Krux oddaje kufel: gość wychodzi z oboma, tak jak przyszedł.
+function toast(t: number): DuetFrame {
+  const handing = t < 6 || t >= TOAST_RETURN + 2
+  const up = t >= 8 && t < 18
+  const clink = t >= 11 && t < 15
+  const sip = t >= 18 && t < TOAST_RETURN
+  if (handing) {
+    const away = t < 2 || t >= 30 ? 11 : t < 4 || t >= 28 ? 9 : 7
+    return { host: RIGHT(away === 11 ? '' : 'g'), guest: facing('right', 'g'), prop: draw([MUG, away, 2], [MUG, 12, 2]) }
+  }
+  if (sip) return { host: DRINK_HOST, guest: DRINK_GUEST, prop: draw([MUG, 6, 1], [MUG, 13, 1]) }
+  if (!up) return { host: RIGHT('g'), guest: facing('right', 'g'), prop: draw([MUG, 7, 2], [MUG, 12, 2]) }
+  const splash: Layer[] = clink && t % 2 === 0 ? [at('j', 9, 0), at('j', 10, 0)] : []
+  return { host: HIGH_HOST, guest: HIGH_GUEST, prop: draw([MUG, 8, 0], [MUG, 11, 0], ...splash) }
+}
+
+// Siedzący z kuflem: trzyma go przed sobą, unosi przy gadaniu albo popija. Kufel w kolumnach od lewej
+// krawędzi gospodarza, a u gościa to samo miejsce w lustrze (`MUG_MIRROR`).
+type Seat = { arm: Layer; mug: readonly [number, number] }
+const HOLDS: Seat = { arm: at('g', 6, 4), mug: [7, 3] }
+const LIFTS: Seat = { arm: at('g', 6, 3), mug: [7, 2] }
+const SIPS: Seat = { arm: at('g', 6, 4), mug: [6, 2] }
+const MUG_MIRROR = DUET_GAP + 5
+
+// Pogaduchy: toast, po którym obaj siadają z kuflami. Kumpel mówi, a Krux popija; Krux odpowiada,
+// a popija kumpel; na koniec rechoczą, wstają i kufel wraca do gościa. Usta prowadzi dymek.
+const GOSSIP_SITS = 20
+const GOSSIP_LAUGHS = GOSSIP_REPLIES[1]
+const GOSSIP_STANDS = GOSSIP_RETURN - 2
+
+function gossip(t: number): DuetFrame {
+  if (t < GOSSIP_SITS - 2) return toast(t)
+  if (t >= GOSSIP_RETURN) return toast(t - GOSSIP_RETURN + TOAST_RETURN)
+  if (t < GOSSIP_SITS || t >= GOSSIP_STANDS) return toast(TOAST_RETURN)
+  const laughs = t >= GOSSIP_LAUGHS
+  const says = t >= GOSSIP_SAYS[0] && t < GOSSIP_SAYS[1]
+  const replies = t >= GOSSIP_REPLIES[0] && t < GOSSIP_REPLIES[1]
+  // Mówiący macha kuflem na początku zdania, słuchacz w połowie zdania popija.
+  const waves = (from: number): Seat => (t - from < 9 && (t - from) % 6 < 3 ? LIFTS : HOLDS)
+  const drinks = (from: number): Seat => (t - from >= 10 && t - from < 18 ? SIPS : HOLDS)
+  const host = replies ? waves(GOSSIP_REPLIES[0]) : says ? drinks(GOSSIP_SAYS[0]) : HOLDS
+  const guest = says ? waves(GOSSIP_SAYS[0]) : replies ? drinks(GOSSIP_REPLIES[0]) : HOLDS
+  const seat = (sits: Seat, step: number): string[] => {
+    const rows = pad(draw([laughs ? shut(SIT()) : SIT(), 0, 0], sits.arm))
+    return laughs ? withTalk(rows, step) : rows
+  }
+  return {
+    host: seat(host, t),
+    guest: raised(seat(guest, t + 1)),
+    prop: draw([MUG, ...host.mug], [MUG, MUG_MIRROR - guest.mug[0], guest.mug[1]]),
+  }
+}
+
 // Scenki, które same prowadzą usta (opowieść, dyskusja, narada, pokaz, posiady, zagadywanie): mówią
 // na zmianę według klatki, więc szczęka z dymka nie może im otworzyć drugiej paszczy naraz.
 export const TALKING_DUETS: ReadonlySet<DuetKind> = new Set<DuetKind>(['tale', 'debate', 'council', 'show', 'chat', 'peek'])
@@ -1302,6 +1360,8 @@ export function duetPose(kind: DuetKind, t: number): DuetFrame {
   if (kind === 'chat') return chat(t)
   if (kind === 'dice') return dice(t)
   if (kind === 'peek') return peek(t)
+  if (kind === 'toast') return toast(t)
+  if (kind === 'gossip') return gossip(t)
   const step = Math.floor(t / 3)
   if (kind === 'fence') {
     const up = step % 2 === 1
@@ -1317,22 +1377,6 @@ export function duetPose(kind: DuetKind, t: number): DuetFrame {
     // Dłonie idą ku sobie aż do górnego wiersza i stykają się nad błyskiem: przybicie, nie machanie do iskry.
     const touch = step % 3 === 2
     return { host: touch ? HIGH_HOST : RIGHT(''), guest: touch ? HIGH_GUEST : facing('right', ''), prop: touch ? draw(at('g', 8, 0), at('g', 11, 0), at('y', 9, 0), at('y', 10, 0), at('o', 9, 1), at('o', 10, 1)) : [] }
-  }
-  if (kind === 'toast') {
-    // Gość przynosi dwa kufle i podaje jeden, w górę, stuk nad środkiem z rozpryskiem piany, łyk
-    // przy pysku, a na koniec Krux oddaje kufel: gość wychodzi z oboma, tak jak przyszedł.
-    const handing = t < 6 || t >= TOAST_RETURN + 2
-    const up = t >= 8 && t < 18
-    const clink = t >= 11 && t < 15
-    const sip = t >= 18 && t < TOAST_RETURN
-    if (handing) {
-      const away = t < 2 || t >= 30 ? 11 : t < 4 || t >= 28 ? 9 : 7
-      return { host: RIGHT(away === 11 ? '' : 'g'), guest: facing('right', 'g'), prop: draw([MUG, away, 2], [MUG, 12, 2]) }
-    }
-    if (sip) return { host: DRINK_HOST, guest: DRINK_GUEST, prop: draw([MUG, 6, 1], [MUG, 13, 1]) }
-    if (!up) return { host: RIGHT('g'), guest: facing('right', 'g'), prop: draw([MUG, 7, 2], [MUG, 12, 2]) }
-    const splash: Layer[] = clink && t % 2 === 0 ? [at('j', 9, 0), at('j', 10, 0)] : []
-    return { host: HIGH_HOST, guest: HIGH_GUEST, prop: draw([MUG, 8, 0], [MUG, 11, 0], ...splash) }
   }
   const shout = step % 2 === 0
   return { host: shout ? HIGH_HOST : RIGHT('g'), guest: shout ? facing('right', 'g') : HIGH_GUEST, prop: draw(at('R', 8 + (step % 3), 1), at('y', 10 - (step % 3), 0)) }

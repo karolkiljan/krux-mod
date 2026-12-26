@@ -98,7 +98,7 @@ test('the talking mouth opens between the fangs, and the sweat stays clean', asy
 })
 
 test('both orcs of every duet have a fine drawing', async () => {
-  const kinds: readonly DuetKind[] = ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek']
+  const kinds: readonly DuetKind[] = ['fence', 'pass', 'highfive', 'argue', 'toast', 'tale', 'debate', 'council', 'show', 'chat', 'dice', 'peek', 'gossip']
   const poses = kinds.flatMap(kind => Array.from({ length: duetFrames(kind) }, (_, t) => duetPose(kind, t)).flatMap(pose => [pose.host, pose.guest].map(rows => ({ kind, rows }))))
   const unique = [...new Map(poses.map(pose => [pose.rows.join('|'), pose])).values()]
   for (const face of FACES) {
