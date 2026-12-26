@@ -83,7 +83,7 @@ Każdy ma swój charakter i swoją gadkę:
 | Piryt | zrzędzi i wszędzie szuka rysy | „Phi. Czytać cart.ts” |
 | Ochra | zdrabnia i pilnuje równych brzegów | „Pędzelkiem ciach Button.tsx” |
 | Młot | liczy na głos i nie wierzy na słowo | „Raz. Dwa. Próba npm test” |
-| Lont | chichocze, a przed hukiem mierzy trzy razy | „Miara, miara, bum dist” |
+| Lont | chichocze, a przed hukiem mierzy trzy razy | „Miara, miara, bum rm -rf dist” |
 
 Gadkę widać w dymkach przy robocie i w spisie hordy w panelu `/krux`. Model jej nie czyta, a zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
 
