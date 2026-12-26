@@ -1632,7 +1632,9 @@ test('a reply stays where the engine puts it, and the edge beside it is measured
       const moved = (text: string) => boxesOver(tree, text)?.filter(({ marginTop, marginBottom, width, height }) => [marginTop, marginBottom, width, height].some(size => size !== undefined))
       expect(moved('Build pad.')).toEqual([])
       // Miarka to osobna odpowiedź na jeden znak: stoi nad kreską i ma jej kolumnę, więc kreska ją zasłania.
-      expect(moved('▎')).toEqual([{ marginBottom: -2, marginLeft: mode === 'czat on' && isFirstOfReply ? 8 : 0 }])
+      expect(moved('▎')).toEqual([{ flexDirection: 'column', marginBottom: -2, marginLeft: mode === 'czat on' && isFirstOfReply ? 8 : 0 }])
+      // W wierszu silnik rozciąga swój rysunek na całą szerokość: miarka spychała odpowiedź poza ekran.
+      expect(boxesOver(tree, '▎')?.map(({ flexDirection }) => flexDirection)).toEqual(['row', 'column', 'column'])
     }
   }
 })

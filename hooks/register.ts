@@ -866,13 +866,14 @@ export const register: Register = on => {
   // dzieli się na bloki. Pierwszy dostaje tabliczkę na pustym wierszu, który silnik stawia nad wiadomością.
   // W widoku ctrl+o tego wiersza nie ma, bo stoi tam godzina i model, a hook nie wie, który widok rysuje.
   // Dlatego odpowiedź silnika stoi nietknięta, a kreska, tabliczka i głowa wiszą obok, na szynie. Jej początek
-  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska.
+  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska. Stoi
+  // w kolumnie, bo rysunek silnika ma `width: 100%`: w wierszu rozpycha szynę i dla odpowiedzi nie ma miejsca.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== GRID_SURFACE) return next(e)
     const { persona, czat } = await read($, modes)
     if (!persona) return next(e)
-    const theirs = await next(e)
     const gauge = await next({ ...e, props: { ...e.props, text: '▎', isFirstOfReply: false } })
+    const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
     const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
     // Tryb `czat` jest bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi
@@ -881,6 +882,7 @@ export const register: Register = on => {
     const gap = czat ? chatGap(columns) : 0
     const hasRoom = czat && columns >= CHAT_HEAD_COLUMNS
     const head = hasRoom && opens ? CHAT_HEAD : 0
+    const hasPlate = opens && !czat
     // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
     const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)] })]
     if (head > 0) {
@@ -891,9 +893,9 @@ export const register: Register = on => {
       const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
       const rows = walkerRows(0, 'Krux')
       rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) }))
-    } else if (opens && !czat) {
-      // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę. Marginesy zdejmują jej szerokość z szyny.
-      rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, marginRight: RULE - PLATE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
+    } else if (hasPlate) {
+      // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę.
+      rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
     }
     return Box({
       key: 'reply',
@@ -904,8 +906,9 @@ export const register: Register = on => {
         Box({
           flexDirection: 'column',
           flexShrink: 0,
-          marginRight: 1 - RULE,
-          children: [Box({ marginLeft: head, marginBottom: -2, children: [gauge] }), Box({ flexDirection: 'row', flexGrow: 1, children: rail })],
+          // Odpowiedź zaczyna się zaraz za kreską, także pod tabliczką.
+          marginRight: 1 - (hasPlate ? PLATE : RULE),
+          children: [Box({ flexDirection: 'column', marginLeft: head, marginBottom: -2, children: [gauge] }), Box({ flexDirection: 'row', flexGrow: 1, children: rail })],
         }),
         Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, marginRight: 1, children: [theirs] }),
       ],
