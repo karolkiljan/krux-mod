@@ -3,9 +3,10 @@ import { expect, test } from 'claude-code/testing'
 import { bandPlan } from '../hooks/band'
 import Forge from '../hooks/forge'
 import type { ForgeOrc, ForgeProps } from '../hooks/forge'
+import { GOSSIP, GOSSIP_REPLIES, GOSSIP_SAYS } from '../hooks/gossip'
 import { CALM, EVENT_HOLD_MS } from '../hooks/mood'
 import { MATES } from '../hooks/roster'
-import { ACTS, CHEER_FROM, CHEER_TO, CUE_FRAMES, FRAME_MS, WINCE_TO, DUET_FRAMES, SPEAKER_COLOR, WALL_MIN, DUET_GAP, ERRAND_FRAMES, PALETTE, RISE_FRAMES, TOAST_RETURN, carried, doorX, errandEnd, errandPose, floorStart, kitAt, kitReach, quartersDoor, routeOf, stationX, tossFrames, trackGrid } from '../hooks/sprites'
+import { ACTS, CHEER_FROM, CHEER_TO, CUE_FRAMES, FRAME_MS, WINCE_TO, DUET_FRAMES, SPEAKER_COLOR, WALL_MIN, DUET_GAP, ERRAND_FRAMES, GOSSIP_FRAMES, GOSSIP_RETURN, PALETTE, RISE_FRAMES, TOAST_RETURN, carried, doorX, errandEnd, errandPose, floorStart, kitAt, kitReach, quartersDoor, routeOf, stationX, tossFrames, trackGrid } from '../hooks/sprites'
 import type { Track } from '../hooks/sprites'
 import { STAND, calmed, legAt, pad } from '../hooks/stage'
 import { drawHeadless, headless, svgOf } from '../hooks/vector'
@@ -2173,6 +2174,174 @@ test('orcs in a signing scene talk with signs over their heads and the text bubb
   expect(JSON.stringify(tree)).not.toContain('Palenisko')
   for (let i = 0; i < 200 && now().duet !== undefined; i++) { seen.tick(); tree = draw(said, seen.surface) }
   expect(JSON.stringify(tree)).toContain('Palenisko')
+})
+
+// ——— Pogaduchy przy kuflu ———
+
+type Gossiping = Lively & { visitor?: (typeof MATES)[number]; visited?: string; duet?: Seen['duet'] & { line?: number } }
+
+// Co stoi w dymku i jakiego koloru ma ramkę; `null`, gdy dymka nie ma.
+const bubbleIn = (tree: unknown): { text: string; color: string | undefined; tail: number } | null => {
+  const rows = (tree as Drawn).props.children as Drawn[]
+  const runs = rows[1]!.props.children as Drawn[]
+  const inner = /│ (.*) │/u.exec(runs.map(run => ((run.props.children ?? []) as string[]).join('')).join(''))
+  if (inner === null) return null
+  return { text: inner[1]!, color: runs.find(run => ((run.props.children ?? []) as string[]).join('').includes('│'))!.props.color, tail: rowText(tree, 2).indexOf('┬') }
+}
+
+// Spoczynek aż do pogaduch: płótno i klatka, w której kumpel z kuflami wychodzi z kwater.
+const untilGossip = (props: ForgeProps) => {
+  const seen = surfaceOf()
+  draw(props, seen.surface)
+  const now = () => seen.surface.state as Gossiping
+  for (let i = 0; i < 20_000 && now().duet?.kind !== 'gossip'; i++) { seen.tick(); draw(props, seen.surface) }
+  expect(now().duet?.kind).toBe('gossip')
+  return { ...seen, now }
+}
+
+test('over a mug at rest the visitor says one sentence, Krux answers, and the bubble is gone', { timeoutMs: 30_000 }, () => {
+  for (const fine of [false, true]) {
+    const props: ForgeProps = { ...RESTING, ...(fine ? { fine } : {}) }
+    const { surface, tick, now } = untilGossip(props)
+    const mate = now().visitor!
+    const [said, reply] = GOSSIP[mate][now().duet!.line! % GOSSIP[mate].length]!
+    const heard: { t: number | null; text: string; color: string | undefined; above: boolean }[] = []
+    for (let i = 0; i < 400 && now().visit !== undefined; i++) {
+      tick()
+      const tree = draw(props, surface)
+      const bubble = bubbleIn(tree)
+      const { duet, frame, actors } = now()
+      if (bubble === null) continue
+      const speaker = bubble.color === SPEAKER_COLOR.Krux ? 'krux' : `visit:${mate}`
+      const home = actors[speaker]!.home
+      // Ogonek celuje w głowę mówcy: obaj siedzą, więc dymek mieści się nad nią także w drobnym rysunku.
+      heard.push({ t: duet?.at == null ? null : frame - duet.at, text: bubble.text, color: bubble.color, above: bubble.tail >= home && bubble.tail <= home + 5 })
+    }
+    expect([fine, heard.every(({ above }) => above)]).toEqual([fine, true])
+    // Najpierw kumpel w kolorze swojego fartucha, potem Krux w swoim; poza tym cisza.
+    const by = (color: string) => heard.filter(line => line.color === color)
+    expect(by(SPEAKER_COLOR[mate]).map(({ t }) => t)).toEqual(Array.from({ length: GOSSIP_SAYS[1] - GOSSIP_SAYS[0] }, (_, i) => GOSSIP_SAYS[0] + i))
+    expect(by(SPEAKER_COLOR.Krux).map(({ t }) => t)).toEqual(Array.from({ length: GOSSIP_REPLIES[1] - GOSSIP_REPLIES[0] }, (_, i) => GOSSIP_REPLIES[0] + i))
+    expect(heard.length).toBe(GOSSIP_SAYS[1] - GOSSIP_SAYS[0] + GOSSIP_REPLIES[1] - GOSSIP_REPLIES[0])
+    // Zdanie odsłania się od początku i stoi potem w całości.
+    for (const [color, whole] of [[SPEAKER_COLOR[mate], said], [SPEAKER_COLOR.Krux, reply]] as const) {
+      const lines = by(color).map(({ text }) => text)
+      expect([lines[0]!.length < whole.length, lines.every(text => whole.startsWith(text)), lines[lines.length - 1]]).toEqual([true, true, whole])
+    }
+    // Po wszystkim gość jest w kwaterach, a płótno znów śpi.
+    for (let i = 0; i < 5; i++) { tick(); draw(props, surface) }
+    expect([now().idle, now().duet, Object.keys(now().actors)]).toEqual([true, undefined, ['krux']])
+  }
+})
+
+test('gossip stays rare: a fraction of the visits at rest, never twice in a row, and never at work', { timeoutMs: 60_000 }, () => {
+  const seen = surfaceOf()
+  draw(RESTING, seen.surface)
+  const now = () => seen.surface.state as Gossiping
+  const visits: { kind: string; mate: string }[] = []
+  let spoken = 0
+  // Półtorej godziny samego spoczynku.
+  const ticks = 36_000
+  for (let i = 0; i < ticks; i++) {
+    const before = seen.surface.state as Gossiping
+    seen.tick()
+    if (seen.surface.state === before) continue
+    const tree = draw(RESTING, seen.surface)
+    if (before.visit === undefined && now().visit !== undefined) visits.push({ kind: now().duet!.kind, mate: now().visitor! })
+    if (bubbleIn(tree) !== null) spoken += 1
+  }
+  const gossips = visits.filter(({ kind }) => kind === 'gossip')
+  expect(visits.length).toBeGreaterThan(40)
+  expect([gossips.length >= 6, gossips.length <= visits.length / 3]).toEqual([true, true])
+  expect(new Set(gossips.map(({ mate }) => mate)).size).toBeGreaterThanOrEqual(3)
+  expect(visits.filter(({ kind }, i) => i > 0 && kind === visits[i - 1]!.kind)).toEqual([])
+  // Tekst stoi najwyżej przez 3% spoczynku.
+  expect([spoken > 0, spoken / ticks < 0.03]).toEqual([true, true])
+  // Przy robocie kufel jest bez słowa.
+  const busy = surfaceOf()
+  const work: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'hammer' }] }
+  draw(work, busy.surface)
+  const kinds = new Set<string>()
+  for (let i = 0; i < 8000; i++) {
+    busy.tick()
+    const tree = draw(work, busy.surface)
+    const { visit, duet } = busy.surface.state as Gossiping
+    if (visit !== undefined && duet !== undefined) kinds.add(duet.kind)
+    expect(bubbleIn(tree)).toBe(null)
+  }
+  expect([kinds.has('toast'), kinds.has('gossip')]).toEqual([true, false])
+})
+
+test('a proud Krux gets a high five first and gossips later, a grumpy one drinks in silence', { timeoutMs: 60_000 }, () => {
+  const visitsOf = (mood: ForgeOrc['mood'], ticks: number) => {
+    const seen = surfaceOf()
+    const props: ForgeProps = { ...RESTING, orcs: [{ ...KRUX, scene: 'watch', mood }] }
+    draw(props, seen.surface)
+    const kinds: string[] = []
+    for (let i = 0; i < ticks; i++) {
+      const before = seen.surface.state as Gossiping
+      seen.tick()
+      if (seen.surface.state === before) continue
+      draw(props, seen.surface)
+      const { visit, duet } = seen.surface.state as Gossiping
+      if (before.visit === undefined && visit !== undefined) kinds.push(duet!.kind)
+    }
+    return kinds
+  }
+  const proud = visitsOf('proud', 12_000)
+  expect([proud[0], proud.includes('gossip')]).toEqual(['highfive', true])
+  expect(proud.filter((kind, i) => i > 0 && kind === proud[i - 1])).toEqual([])
+  const grumpy = visitsOf('grumpy', 6000)
+  expect(grumpy.length).toBeGreaterThan(5)
+  for (const kind of grumpy) expect(['toast', 'peek']).toContain(kind)
+})
+
+test('work cuts the gossip short: the words go at once, Krux hands the mug back and gets to the anvil', { timeoutMs: 30_000 }, () => {
+  const work: ForgeProps = { ...RESTING, rest: false, orcs: [{ ...KRUX, scene: 'hammer' }] }
+  for (const at of [GOSSIP_SAYS[0] + 6, GOSSIP_REPLIES[0] + 6]) {
+    const { surface, tick, now } = untilGossip(RESTING)
+    let tree: unknown
+    for (let i = 0; i < 200 && !(now().duet?.at != null && now().frame - now().duet!.at! === at); i++) { tick(); tree = draw(RESTING, surface) }
+    expect(bubbleIn(tree)).not.toBe(null)
+    // Ta sama klatka, nowe propsy: robota ruszyła.
+    expect(bubbleIn(draw(work, surface))).toBe(null)
+    const cut = now()
+    expect(cut.frame - cut.duet!.at!).toBe(GOSSIP_RETURN)
+    for (let i = 0; i < 40 && now().duet !== undefined; i++) { tick(); expect(bubbleIn(draw(work, surface))).toBe(null) }
+    expect(now().frame - cut.frame).toBe(GOSSIP_FRAMES - GOSSIP_RETURN)
+    expect(now().actors[cut.visit!]?.leftAt).toBe(now().frame)
+    for (let i = 0; i < 200 && now().actors.krux!.track.scene !== 'hammer'; i++) { tick(); draw(work, surface) }
+    expect([now().visit, now().actors.krux!.track.scene]).toEqual([undefined, 'hammer'])
+  }
+  // Gość był dopiero w drodze: zawraca od razu, a Krux nie czeka na kufel.
+  const { surface, tick, now } = untilGossip(RESTING)
+  tick()
+  draw(work, surface)
+  expect([now().duet, now().actors[now().visit!]?.leftAt]).toEqual([undefined, now().frame])
+})
+
+test('a session that starts later meets another guest or another sentence, and the sentence never changes midway', { timeoutMs: 30_000 }, () => {
+  const firsts = new Set<string>()
+  for (let hour = 0; hour < 12; hour += 1) {
+    const seen = surfaceOf()
+    const props: ForgeProps = { ...RESTING, now: Date.UTC(2026, 0, 5, hour, 7 * hour) }
+    draw(props, seen.surface)
+    const state = until(seen, props, now => now.visit !== undefined, 1200) as Gossiping
+    firsts.add(`${state.visitor} ${state.duet!.kind} ${state.duet!.line}`)
+  }
+  expect(firsts.size).toBeGreaterThan(5)
+  // Pas rysuje się od nowa z inną godziną w środku pogaduch: ta sama para zdań do końca.
+  const { surface, tick, now } = untilGossip(RESTING)
+  const mate = now().visitor!
+  const pair = GOSSIP[mate][now().duet!.line! % GOSSIP[mate].length]!
+  const heard = new Set<string>()
+  for (let i = 0; i < 300 && now().visit !== undefined; i++) {
+    tick()
+    const bubble = bubbleIn(draw({ ...RESTING, now: i * 61_000 }, surface))
+    if (bubble !== null) heard.add(bubble.text)
+  }
+  expect([...heard].every(text => pair.some(line => line.startsWith(text)))).toBe(true)
+  expect([heard.has(pair[0]), heard.has(pair[1])]).toEqual([true, true])
 })
 
 test('the gallery is drawn right of the room: the canvas grows by it, orcs and the bubble stay in the room', () => {

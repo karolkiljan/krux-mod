@@ -54,8 +54,8 @@ Bez `on`/`off` komenda odwraca tryb. `/krux` działa także w trakcie tury i nie
 ## Co widać
 
 - **Kowal nad promptem.** Scena idzie za robotą: przy edycji Krux kuje, przy szukaniu świeci pochodnią, przy czytaniu rozwija zwój, do sieci, na serwer, na GitHuba i do innego agenta wysyła kruka, stronę w przeglądarce ogląda przez lunetę, przy testach robi próbę stali, przy commicie bije pieczęć, przy budowaniu dmie w piec, a gdy Claude tylko na coś czeka, siada z kuflem albo fajką. Komenda w powłoce ma tę samą scenę co narzędzie od tej samej roboty. Podpis obok mówi, nad czym idzie robota: plik, szukane słowo, tytuł commita. Sprzęt wisi na ścianie: Krux po niego idzie i go odnosi. W terminalu Ghostty (od 1.2) cała kuźnia jest narysowana drobniej; w innych terminalach, w Orca i w tmuxie zostaje zwykły rysunek.
-- **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa i gada po swojemu, a na koniec rzuca mu zwój. W wolnej chwili kumple wpadają na kufel, grają w kości albo kłócą się o robotę.
-- **Reakcje.** Zielone testy, czerwone testy, commit czy padłe budowanie zmieniają miny i ruch orków. Dymek wisi tylko w trakcie roboty i mówi, co ork akurat robi; po robocie nikt nic nie komentuje.
+- **Horda.** Subagent wychodzi z kwater we własnym fartuchu, pracuje obok Kruxa i gada po swojemu, a na koniec rzuca mu zwój. W wolnej chwili kumple grają w kości, opowiadają i kłócą się, a gdy nic się nie dzieje, ktoś czasem przysiada z kuflem i zagaduje Kruxa: „Phi. Kufel krzywy.”, „Piwo proste. Pić.”
+- **Reakcje.** Zielone testy, czerwone testy, commit czy padłe budowanie zmieniają miny i ruch orków. Dymek przy robocie mówi, co ork akurat robi; wyniku nikt nie komentuje, a w spoczynku słychać najwyżej krótkie pogaduchy przy kuflu.
 - **Rozmowa.** W terminalu tabliczki `⚒ Krux` i `Morra` (Morra to Ty) oraz kreska przy odpowiedzi, zielona po zielonych testach i czerwona po padłych. Spinner i linia na końcu tury mówią po orkowemu („Klepano for 5s”), nową sesję wita Krux zamiast maskotki, a puste pole podpowiada przykład.
 - **Kopalnia.** Na Desktopie pełny rysunek za rozmową, z dźwiękiem kuźni i iskrami po kliknięciu w tło. W terminalu przygaszone stemple, lampa i okruchy skały, tylko tam, gdzie ekran jest pusty (motyw `auto` liczy się jako ciemny), a cały żywy przekrój w panelu `/krux kopalnia`, na Desktopie też. Wszędzie ogień rośnie przy robocie, czerwone testy sypią pyłem, a złota ruda znaczy, że Krux dumny.
 - **Koniec długiej tury.** Po turze od 5 minut terminal w tle dostaje powiadomienie systemowe, inaczej wystarcza toast. Desktop ma własne banery.
@@ -85,7 +85,7 @@ Każdy ma swój charakter i swoją gadkę:
 | Młot | liczy na głos i nie wierzy na słowo | „Raz. Dwa. Próba npm test” |
 | Lont | chichocze, a przed hukiem mierzy trzy razy | „Miara, miara, bum rm -rf dist” |
 
-Gadkę widać w dymkach przy robocie i w spisie hordy w panelu `/krux`, gdy jest na nią miejsce, a w rozmowie Krux oddaje ją jednym zdaniem i dalej sam podaje fakty z meldunku. Prompty, zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
+Gadkę widać w dymkach przy robocie, w pogaduchach przy kuflu i w spisie hordy w panelu `/krux`, gdy jest na nią miejsce, a w rozmowie Krux oddaje ją jednym zdaniem i dalej sam podaje fakty z meldunku. Prompty, zlecenia i raporty kumpli zostają neutralne, więc charakter nie zmienia ich roboty. Subagent bez imienia mówi zwyczajnie („czytać runy api.ts”).
 
 ## Orca
 

@@ -55,7 +55,7 @@ Mina orka na ekranie po zdarzeniu kroniki.
 _Avoid_: nastrój
 
 **Dymek**:
-Tekst nad orkiem w trakcie roboty: krok kumpla albo myśl Kruxa. Po robocie nikt nie komentuje.
+Tekst nad orkiem: przy robocie krok kumpla albo myśl Kruxa, w spoczynku tylko pogaduchy. Wyniku nikt nie komentuje.
 _Avoid_: komentarz, wtręt
 
 ## Scena
@@ -131,6 +131,10 @@ _Avoid_: duet, animacja
 **Odwiedziny**:
 Kumpel, którego nikt nie wezwał, wpada z kwater do Kruxa na scenkę i wraca. Zabawa, bez roboty.
 _Avoid_: wizyta agenta
+
+**Pogaduchy**:
+Odwiedziny w spoczynku, przy których kumpel siada z Kruxem przy kuflu i mówi jedno zdanie, a Krux odpowiada. O życiu kuźni, nigdy o sesji.
+_Avoid_: posiady (tam orkowie gadają znakami nad głową), czat (to tryb rozmowy), komentarz
 
 **Obchód**:
 Kumpel idzie wzdłuż ściany do kanarka, regału albo wózka i wraca do kwater. Zabawa, bez roboty.
