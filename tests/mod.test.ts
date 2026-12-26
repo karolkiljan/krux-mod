@@ -1629,12 +1629,18 @@ test('a reply stays where the engine puts it, and the edge beside it is measured
       const ui = await $.ui.mount({ ...REPLY, requestId: `${mode} ${isFirstOfReply}`, surface: 'terminal', viewport: { columns: 144, rows: 40 }, props: { text: 'Build pad.', isFirstOfReply } } as never)
       const tree = await ui.drawn()
       await ui.unmount()
+      const head = mode === 'czat on' && isFirstOfReply ? 8 : 0
       const moved = (text: string) => boxesOver(tree, text)?.filter(({ marginTop, marginBottom, width, height }) => [marginTop, marginBottom, width, height].some(size => size !== undefined))
       expect(moved('Build pad.')).toEqual([])
       // Miarka to osobna odpowiedź na jeden znak: stoi nad kreską i ma jej kolumnę, więc kreska ją zasłania.
-      expect(moved('▎')).toEqual([{ flexDirection: 'column', marginBottom: -2, marginLeft: mode === 'czat on' && isFirstOfReply ? 8 : 0 }])
-      // W wierszu silnik rozciąga swój rysunek na całą szerokość: miarka spychała odpowiedź poza ekran.
-      expect(boxesOver(tree, '▎')?.map(({ flexDirection }) => flexDirection)).toEqual(['row', 'column', 'column'])
+      expect(moved('▎')).toMatchObject([{ marginBottom: -2, marginLeft: head }])
+      // Silnik rozciąga każdy swój rysunek na całą szerokość: miarka spychała odpowiedź poza ekran. Miejsca ma więc
+      // ustąpić szyna, a sama zająć tyle, ile oddaje marginesem, czyli nic.
+      const [, rail] = boxesOver(tree, '▎') ?? []
+      const [, reply] = boxesOver(tree, 'Build pad.') ?? []
+      expect(Number(rail?.flexShrink)).toBeGreaterThan(100 * Number(reply?.flexShrink))
+      expect(Number(rail?.marginRight)).toBe(-Number(rail?.paddingRight))
+      expect(reply?.marginLeft).toBe(head + 1)
     }
   }
 })

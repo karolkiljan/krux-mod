@@ -866,8 +866,7 @@ export const register: Register = on => {
   // dzieli się na bloki. Pierwszy dostaje tabliczkę na pustym wierszu, który silnik stawia nad wiadomością.
   // W widoku ctrl+o tego wiersza nie ma, bo stoi tam godzina i model, a hook nie wie, który widok rysuje.
   // Dlatego odpowiedź silnika stoi nietknięta, a kreska, tabliczka i głowa wiszą obok, na szynie. Jej początek
-  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska. Stoi
-  // w kolumnie, bo rysunek silnika ma `width: 100%`: w wierszu rozpycha szynę i dla odpowiedzi nie ma miejsca.
+  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== GRID_SURFACE) return next(e)
     const { persona, czat } = await read($, modes)
@@ -897,6 +896,9 @@ export const register: Register = on => {
       // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę.
       rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
     }
+    // Rysunek silnika, także miarka, chce całej szerokości, a obie nie zmieszczą się w wierszu. Kurczy się szyna,
+    // do swojego `paddingRight`, i oddaje go ujemnym marginesem, więc odpowiedzi zostaje wszystko za kreską.
+    const wide = hasPlate ? PLATE : head + RULE
     return Box({
       key: 'reply',
       flexDirection: 'row',
@@ -905,12 +907,15 @@ export const register: Register = on => {
       children: [
         Box({
           flexDirection: 'column',
-          flexShrink: 0,
-          // Odpowiedź zaczyna się zaraz za kreską, także pod tabliczką.
-          marginRight: 1 - (hasPlate ? PLATE : RULE),
-          children: [Box({ flexDirection: 'column', marginLeft: head, marginBottom: -2, children: [gauge] }), Box({ flexDirection: 'row', flexGrow: 1, children: rail })],
+          flexShrink: 1000,
+          paddingRight: wide,
+          marginRight: -wide,
+          children: [
+            Box({ flexDirection: 'column', marginLeft: head, marginRight: -wide, marginBottom: -2, children: [gauge] }),
+            Box({ flexDirection: 'row', flexGrow: 1, marginRight: -wide, children: rail }),
+          ],
         }),
-        Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, marginRight: 1, children: [theirs] }),
+        Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, marginLeft: head + 1, marginRight: 1, children: [theirs] }),
       ],
     })
   })
