@@ -1,0 +1,23 @@
+// 20 niezależnych wiadomości; druga historia idzie od końca.
+export default [
+  'Czym różni się `Promise.all` od `Promise.allSettled` i kiedy brać który?',
+  'Napisz w pliku `slug.js` funkcję `slug(text)`: małe litery, polskie znaki na łacińskie, reszta na pojedyncze myślniki, bez myślników na brzegach.',
+  'Dlaczego `0.1 + 0.2 !== 0.3` w JS i co z tym zrobić przy pieniądzach?',
+  'Mam endpoint, który odpowiada 3 sekundy. Od czego zacząć szukanie przyczyny?',
+  'Co się tu dzieje?\n```js\nfor (var i = 0; i < 3; i++) setTimeout(() => console.log(i), 0)\n```',
+  'Jak minął dzień?',
+  'Napisz w pliku `grupuj.js` funkcję `groupBy(items, key)`, gdzie `key` to nazwa pola albo funkcja. Zwraca `Map` w kolejności pierwszego wystąpienia.',
+  'Trzymać sesje użytkowników w JWT czy w bazie? Mała aplikacja, jeden serwer.',
+  'Co znaczy `ECONNRESET` w Node i czy powtarzać takie żądanie?',
+  'Kiedy indeks w Postgresie nie zostanie użyty, choć istnieje?',
+  'Napisz w pliku `powtorz.js` funkcję `retry(fn, { tries, delay })`: ponawia z podwajanym opóźnieniem, na końcu rzuca ostatni błąd. Bez zależności.',
+  'Test przechodzi lokalnie, a pada na CI mniej więcej raz na pięć. Jakie są typowe przyczyny?',
+  'Rebase czy merge przy małym zespole? Krótko.',
+  'Wyjaśnij, po co jest `AbortController`, z przykładem dla `fetch`.',
+  'Zmęczony jestem dziś tym kodem.',
+  'Co jest nie tak z takim kodem?\n```js\nasync function save(list) { list.forEach(async x => { await db.insert(x) }); console.log("zapisane") }\n```',
+  'Napisz w pliku `czasy.js` funkcję `formatDuration(ms)`: `1 h 5 min`, `3 min 20 s`, `45 s`, a poniżej sekundy `120 ms`.',
+  'Jak bezpiecznie dodać kolumnę `NOT NULL` do dużej tabeli na produkcji?',
+  'Czy warto pisać testy do kodu, który i tak za miesiąc wyrzucimy?',
+  'Czym jest wyciek pamięci w Node i jak go znaleźć?',
+]
