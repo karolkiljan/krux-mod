@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, ClientElements, EngineInterface, Register, RenderElement, Timer } from 'claude-code'
 
-import type { KruxActivity, KruxEvent, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
+import type { KruxActivity, KruxLore, KruxMate, KruxMode, KruxModes, KruxMood, KruxScene } from '../types'
 import { BACKDROP_ALT, BACKDROP_GLASS, BACKDROP_SCENE, backdropSvg, backdropValues } from './backdrop'
 import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
@@ -9,7 +9,7 @@ import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
-import { EMPTY_LORE, recordTool } from './lore'
+import { EMPTY_LORE, recordTool, type Recorded } from './lore'
 import { MATE_VOICE } from './mate-voice'
 import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
@@ -82,6 +82,9 @@ const FOOT_BARE = 7
 const CHAT_HEAD = 8
 const CHAT_HEAD_COLUMNS = 100
 const chatGap = (columns: number) => Math.floor(columns / 6)
+// Kolumny kreski (`quote` ma pustą kolumnę także z prawej) i tabliczki przy odpowiedzi.
+const RULE = 2
+const PLATE = 7
 // Węższe okno zostawia logo silnikowi.
 const WELCOME_COLUMNS = 40
 // Co tyle sprawdzamy, czy wysłani kumple jeszcze żyją. Czekający na własnego agenta albo robotę
@@ -328,33 +331,29 @@ function watchCrew($: EngineInterface): void {
   })
 }
 
-// Wynik narzędzia na scenie: zdarzenie zmienia miny i daje orkowi znak do ruchu. Kronika liczy
-// tylko robotę Kruxa; wynik kumpla rusza jego minę i jego samego.
+// Wynik narzędzia na scenie: zdarzenie zmienia miny i daje orkowi znak do ruchu, a niepewny wynik
+// (`unclear`) zdejmuje ślad po dawnym. Kronika liczy tylko robotę Kruxa; wynik kumpla rusza jego minę
+// i jego samego.
 async function afterTool($: EngineInterface, agentId: string | undefined, tool: string, input: Record<string, unknown>, isError: boolean, text: string, result: unknown, isReadOnly: boolean): Promise<void> {
-  let event: KruxEvent | null = null
+  let seen: Recorded = { lore: EMPTY_LORE, event: null }
+  const record = (before: KruxLore) => (seen = recordTool(before, tool, input, isError, text, result, isReadOnly)).lore
+  // Kronika liczona w środku `update`: równoległe narzędzia nie gubią sobie zapisów.
+  if (agentId === undefined) await update($, lore, record)
+  else record(EMPTY_LORE)
+  const { event, unclear, lore: after } = seen
   if (agentId === undefined) {
-    // Kronika liczona w środku `update`: równoległe narzędzia nie gubią sobie zapisów.
-    let after = EMPTY_LORE
-    await update($, lore, before => {
-      const seen = recordTool(before, tool, input, isError, text, result, isReadOnly)
-      event = seen.event
-      after = seen.lore
-      return after
-    })
-    await update($, moods, now => (event === null ? moodsTick(now) : moodsAfter(event, after)))
+    await update($, moods, now => (event !== null ? moodsAfter(event, after) : unclear === undefined ? moodsTick(now) : CALM))
     if (event !== null) isEventful = true
     await crewStep($, { kind: 'own-tool', event })
   } else {
-    event = recordTool(EMPTY_LORE, tool, input, isError, text, result, isReadOnly).event
     const mate = (await read($, crew)).members.find(one => one.agentId === agentId)?.mate
+    if (mate && (event !== null || unclear !== undefined)) await update($, moods, now => mateMoodAfter(now, mate, event))
     if (event !== null && mate !== undefined) {
-      const kind = event
       isEventful = true
-      if (mate !== null) await update($, moods, now => mateMoodAfter(now, mate, kind))
       await crewStep($, { kind: 'mate-event', agentId, event })
     }
   }
-  if (event === 'test-pass' || event === 'test-fail') await update($, red, () => event === 'test-fail')
+  if (event === 'test-pass' || event === 'test-fail' || unclear === 'test') await update($, red, () => event === 'test-fail')
   if (event !== null) $.clock.after(EVENT_HOLD_MS, () => void crewStep($, { kind: 'expire' }))
 }
 
@@ -860,38 +859,65 @@ export const register: Register = on => {
     return next({ ...e, props: { ...e.props, modes: [...e.props.modes, 'krux'] } })
   })
 
-  // Tabliczki w transkrypcie: kto mówi. Sam rysunek, model ich nie czyta.
-  // Silnik stawia pusty wiersz nad wiadomością; tabliczka leży na nim (margines `-1`), więc nie
-  // dokłada własnego wiersza. Kolumna jest odwrócona, bo pusty wiersz kreski zamalowałby tabliczkę
-  // narysowaną przed nim. Bez `absolute`: silnik trzyma taki element na ekranie, więc przy
-  // odpowiedzi wyższej niż ekran tabliczka zjadała początek pierwszego widocznego wiersza.
-  // Każdy blok odpowiedzi stoi przy kresce w kolorze Kruxa (`quote`: krawędź
-  // z lewej), więc długa rozmowa dzieli się na bloki; pierwszy dostaje tabliczkę.
+  // Tabliczki w transkrypcie: kto mówi. Sam rysunek, model ich nie czyta. Bez `absolute`: silnik trzyma
+  // taki element na ekranie, więc przy odpowiedzi wyższej niż ekran tabliczka zjadała początek pierwszego
+  // widocznego wiersza.
+  // Każdy blok odpowiedzi stoi przy kresce w kolorze Kruxa (`quote`: krawędź z lewej), więc długa rozmowa
+  // dzieli się na bloki. Pierwszy dostaje tabliczkę na pustym wierszu, który silnik stawia nad wiadomością.
+  // W widoku ctrl+o tego wiersza nie ma, bo stoi tam godzina i model, a hook nie wie, który widok rysuje.
+  // Dlatego odpowiedź silnika stoi nietknięta, a kreska, tabliczka i głowa wiszą obok, na szynie. Jej początek
+  // odmierza `gauge`: odpowiedź na jeden znak ma nad sobą to samo co prawdziwa, a znak zasłania kreska.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface !== GRID_SURFACE || !(await read($, modes)).persona) return next(e)
+    if (e.surface !== GRID_SURFACE) return next(e)
+    const { persona, czat } = await read($, modes)
+    if (!persona) return next(e)
+    const gauge = await next({ ...e, props: { ...e.props, text: '▎', isFirstOfReply: false } })
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
-    if ((await read($, modes)).czat) {
-      // Bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi w wierszu
-      // na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
-      const columns = e.viewport?.columns ?? 0
-      const hasRoom = columns >= CHAT_HEAD_COLUMNS
-      const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
-      const bubble = Box({ key: 'bubble', flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginRight: chatGap(columns), marginLeft: hasRoom && !opens ? CHAT_HEAD : 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], children: [Box({ marginTop: -1, children: [theirs] })] })
-      if (!hasRoom || !opens) return bubble
+    const opens = e.props.isFirstOfReply && claimPlate(e.requestId)
+    // Tryb `czat` jest bez ramek, tabliczki i znaków z prawej: silnik nie kopiuje tylko tła i tego, co stoi
+    // w wierszu na lewo od treści. Zwęża margines, nie `width`: szerokość nad treścią silnika odrzuca drzewo.
+    const columns = e.viewport?.columns ?? 0
+    const gap = czat ? chatGap(columns) : 0
+    const hasRoom = czat && columns >= CHAT_HEAD_COLUMNS
+    const head = hasRoom && opens ? CHAT_HEAD : 0
+    const hasPlate = opens && !czat
+    // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
+    const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)] })]
+    if (head > 0) {
       // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
       // głowy wystawałby pod tekst i trafiał do schowka.
       const text = e.props.text.trim()
-      const room = columns - chatGap(columns) - CHAT_HEAD - 6
+      const room = columns - gap - CHAT_HEAD - 6
       const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
       const rows = walkerRows(0, 'Krux')
-      const head = Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) })
-      return Box({ flexDirection: 'row', children: [head, bubble] })
+      rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) }))
+    } else if (hasPlate) {
+      // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę.
+      rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
     }
-    const block = Box({ borderStyle: 'quote', borderColor: RULE_COLOR[await moodAt($, e.requestId)], marginBottom: -1, children: [Box({ marginTop: -1, children: [theirs] })] })
-    if (!e.props.isFirstOfReply || !claimPlate(e.requestId)) return block
-    const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] })
-    return Box({ flexDirection: 'column-reverse', children: [block, plate] })
+    // Rysunek silnika, także miarka, chce całej szerokości, a obie nie zmieszczą się w wierszu. Kurczy się szyna,
+    // do swojego `paddingRight`, i oddaje go ujemnym marginesem, więc odpowiedzi zostaje wszystko za kreską.
+    const wide = hasPlate ? PLATE : head + RULE
+    return Box({
+      key: 'reply',
+      flexDirection: 'row',
+      marginLeft: hasRoom && !opens ? CHAT_HEAD : 0,
+      marginRight: gap,
+      children: [
+        Box({
+          flexDirection: 'column',
+          flexShrink: 1000,
+          paddingRight: wide,
+          marginRight: -wide,
+          children: [
+            Box({ flexDirection: 'column', marginLeft: head, marginRight: -wide, marginBottom: -2, children: [gauge] }),
+            Box({ flexDirection: 'row', flexGrow: 1, marginRight: -wide, children: rail }),
+          ],
+        }),
+        Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, marginLeft: head + 1, marginRight: 1, children: [theirs] }),
+      ],
+    })
   })
 
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {

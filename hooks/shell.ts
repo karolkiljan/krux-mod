@@ -162,18 +162,25 @@ function programOf(text: string): string {
 // Podstawienia (`$(…)`, `<(…)`, odwrotne apostrofy) to osobne łańcuchy w `inner`: w tekście zostaje
 // po nich jedno słowo, a o tym, czy całość tylko patrzy, decydują też one (`OUT=$(./deploy.sh)`).
 // `join` to separator za kawałkiem. `isGuarded`: stoi w pętli, w `if`, w funkcji albo za `!`, więc kod
-// całości nic o nim nie mówi.
-type Chunk = { text: string; body: string; inner: Chunk[][]; background: boolean; loop: Loop; join: string; isGuarded: boolean }
+// całości nic o nim nie mówi. `opens` i `closes` to grupy, które zaczynają się i kończą na tym kawałku.
+type Chunk = { text: string; body: string; inner: Chunk[][]; background: boolean; loop: Loop; join: string; isGuarded: boolean; opens: number; closes: number; code: ExitCode }
+
+// Gdzie stoi kod wyjścia kawałka. `'exit'`: zero całości to także jego zero. Wzorzec: łańcuch sam wypisuje
+// ten kod w takim wierszu (`npm test > log; echo "kod $?"`). `null`: kod zjadł potok, `||` albo następna komenda.
+export type ExitCode = 'exit' | RegExp | null
 
 // Pętla po liście (`for w in 390 768; do goto; sleep 2; done`, `while read -r id; do …; done < lista`) ma
 // własną robotę, a sen odmierza w niej odstępy. `while`, `until` i `for` z wyjściem, gdy się doczeka
 // (`&& break`, `exit 0`), na coś czekają. Ucieczka po błędzie (`exit 1`, `|| exit`) to nie czekanie.
 type Loop = 'list' | 'until' | null
-// Przed pętlą i warunkiem stoi nawias grupy, `do`, `then`, `time` albo nagłówek funkcji.
-const BEFORE = String.raw`^(?:[\s({]|(?:do|then|else|time(?:\s+-p)?)\s|(?:function\s+)?[\w-]+\s*\(\)|function\s+[\w-]+\s)*`
+// Przed pętlą i warunkiem stoi nawias grupy, `do`, `then`, `time`, `!` albo nagłówek funkcji.
+const BEFORE = String.raw`^(?:[\s({]|(?:do|then|else|time(?:\s+-p)?|!)\s|(?:function\s+)?[\w-]+\s*\(\)|function\s+[\w-]+\s)*`
 const LOOP = new RegExp(String.raw`${BEFORE}(for|while(?:\s+\w+=${VALUE})*\s+read|while|until)(?!\S)`, 'u')
 const IF = new RegExp(String.raw`${BEFORE}if(?!\S)`, 'u')
 const NOT = new RegExp(String.raw`${BEFORE}!\s`, 'u')
+// Nawias na początku kawałka otwiera grupę; dalej to tablica, wzorzec albo argument.
+const AHEAD_OF = new RegExp(BEFORE, 'u')
+const GROUP = new RegExp(`${BEFORE}$`, 'u')
 // Koniec pętli i warunku. `done=1` to zmienna, a za `done` bywa od razu nawias albo przekierowanie.
 const DONE = /^\s*done(?![^\s()<>])/u
 const FI = /^\s*fi(?![^\s()<>])/u
@@ -196,9 +203,13 @@ function scan(source: string, from = 0, closer = ''): { chunks: Chunk[]; end: nu
   let quote = ''
   let depth = 0
   const loops: { from: number; loop: Loop }[] = []
-  // Otwarte warunki i klamry; `true` to treść funkcji.
+  // Otwarte warunki, klamry (`true` to treść funkcji) i nawiasy (`true` to nawias grupy).
   let conditions = 0
   const braces: boolean[] = []
+  const parens: boolean[] = []
+  // Ile grup zaczyna się i kończy na bieżącym kawałku.
+  let opening = 0
+  let closing = 0
   // Pierwszy kawałek bieżącej listy (`a | b && c`): samotne `&` puszcza w tło ją całą.
   let list = 0
   let i = from
@@ -206,18 +217,34 @@ function scan(source: string, from = 0, closer = ''): { chunks: Chunk[]; end: nu
     const line = text.replace(/\\\n/gu, ' ')
     const program = programOf(line).replace(/[^\S\n]+/gu, ' ')
     const [, word] = LOOP.exec(line) ?? []
-    if (word !== undefined) loops.push({ from: chunks.length, loop: /^for$|read$/u.test(word) ? 'list' : 'until' })
+    if (word !== undefined) {
+      loops.push({ from: chunks.length, loop: /^for$|read$/u.test(word) ? 'list' : 'until' })
+      opening += 1
+    }
     if (/^(?:break(?: \d+)?|(?:exit|return) 0)$/u.test(program) || (/^(?:exit|return)$/u.test(program) && chunks.at(-1)?.join !== '||')) for (const one of loops) one.loop = 'until'
-    if (/^\s*(?:function\s+[\w-]+\s*(?:\(\)\s*)?|[\w-]+\s*\(\)\s*)?\{(?!\S)/u.test(line)) braces.push(!/^\s*\{/u.test(line))
-    else if (/^\s*(?:(?:fi|done)[\s)]*)?\}/u.test(line)) braces.pop()
-    if (IF.test(line)) conditions += 1
+    const [ahead] = AHEAD_OF.exec(line)!
+    for (const _ of ahead.matchAll(/\{(?!\S)/gu)) {
+      braces.push(/\(\)|function\s/u.test(ahead))
+      opening += 1
+    }
+    for (const _ of (/^[\s)]*(?:(?:fi|done)[\s)]*)?((?:\}[\s)]*)+)/u.exec(line)?.[1] ?? '').matchAll(/\}/gu)) if (braces.pop() !== undefined) closing += 1
+    if (IF.test(line)) {
+      conditions += 1
+      opening += 1
+    }
     const isGuarded = loops.length > 0 || conditions > 0 || braces.includes(true) || NOT.test(line)
-    if (FI.test(line)) conditions = Math.max(0, conditions - 1)
-    chunks.push({ text: program, body, inner, background, loop: loops.at(-1)?.loop ?? null, join, isGuarded })
+    if (FI.test(line) && conditions > 0) {
+      conditions -= 1
+      closing += 1
+    }
+    const loop = loops.at(-1)?.loop ?? null
     const ended = DONE.test(line) ? loops.pop() : undefined
+    if (ended !== undefined) closing += 1
+    chunks.push({ text: program, body, inner, background, loop, join, isGuarded, opens: opening, closes: closing, code: null })
     if (ended?.loop === 'until') for (let k = ended.from; k < chunks.length; k += 1) chunks[k]!.loop = 'until'
     text = body = ''
     inner = []
+    opening = closing = 0
   }
   for (; i < source.length; i += 1) {
     const char = source[i]!
@@ -272,8 +299,14 @@ function scan(source: string, from = 0, closer = ''): { chunks: Chunk[]; end: nu
         continue
       }
     }
-    if (char === '(') depth += 1
-    else if (char === ')') depth -= 1
+    if (char === '(') {
+      depth += 1
+      parens.push(GROUP.test(text))
+      if (parens.at(-1) === true) opening += 1
+    } else if (char === ')') {
+      depth -= 1
+      if (parens.pop() === true) closing += 1
+    }
     if (!(char === ';' || char === '|' || char === '\n' || (char === '&' && next !== '>' && !/[<>|]/u.test(source[i - 1] ?? '')))) {
       text += char
       continue
@@ -293,8 +326,56 @@ function scan(source: string, from = 0, closer = ''): { chunks: Chunk[]; end: nu
     }
   }
   push(false, '')
+  traceCodes(chunks)
   // Zmiana katalogu to nie robota: `cd /repo && grep` dalej tylko patrzy.
   return { chunks: chunks.filter(({ text }) => text !== '' && !/^(?:cd|pushd|popd)(?:\s|$)/u.test(text)), end: i }
+}
+
+// Wiersz, w którym `echo "kod $?"` wypisuje kod poprzedniej komendy. Reszta wiersza zostaje dosłowna, więc
+// z inną zmienną obok albo z przekierowaniem do pliku nic do niego nie pasuje.
+function printedCode(command: string): RegExp | null {
+  const line = /^echo (?:-\w+ )*([\s\S]+)/u.exec(command)?.[1]!.split(/\\n|\n/u).find(said => said.includes('$?'))
+  if (line === undefined) return null
+  const said = line.replace(/["']/gu, '').trim().replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&').replace(/\s+/gu, ' +').replaceAll('\\$\\?', '(\\d+)')
+  return new RegExp(`^ *${said}\\s*$`, 'gmu')
+}
+
+// Zero całości mówi o ostatniej komendzie i o każdej, za którą aż do końca stoją same `&&`. Potok oddaje
+// kod ostatniego kawałka, a `;`, `&` i `||` gubią kod tego, co przed nimi. Dlatego kod idzie od końca
+// łańcucha do początku, a grupa to jedna komenda z własnym łańcuchem w środku.
+function traceCodes(chunks: readonly Chunk[]): void {
+  // Grupy otwarte nad czytanym kawałkiem, zewnętrzna pierwsza: kod grupy i to, co stoi w niej dalej, czyli
+  // kod tamtego potoku, jego ostatni kawałek i sama komenda, gdy nie jest to grupa ani potok.
+  type Later = { code: ExitCode; end: number; command: string }
+  const groups: { code: ExitCode; later: Later | null }[] = [{ code: 'exit', later: null }]
+  for (let k = chunks.length - 1; k >= 0; k -= 1) {
+    const chunk = chunks[k]!
+    const { text, opens, closes } = chunk
+    // Sam koniec grupy (`)`, `}`, `fi`, `done`) i pusty kawałek (`&&` przed nową linią) to nie komenda.
+    const isCommand = text !== '' && !(closes > 0 && (text.startsWith('}') || DONE.test(text) || FI.test(text)))
+    for (let level = 0; level < closes + (isCommand ? 1 : 0); level += 1) {
+      const group = groups.at(-1)!
+      const { later } = group
+      // Separator stoi za najbardziej zewnętrzną grupą, która się tu kończy.
+      const join = level === 0 ? chunk.join : ''
+      const isPiped = join === '|' || join === '|&'
+      let code: ExitCode = null
+      if (later !== null && (isPiped || join === '&&')) code = later.code
+      else if (join === '' || join === ';' || join === '\n') code = later === null ? group.code : groups.length === 1 ? printedCode(later.command) : null
+      const own = isPiped ? null : code
+      group.later = { code, end: isPiped && later !== null ? later.end : k, command: isPiped || level < closes ? '' : text }
+      if (level < closes) groups.push({ code: own, later: null })
+      else chunk.code = own
+    }
+    for (let level = 0; level < opens && groups.length > 1; level += 1) groups.pop()
+    let before = k - 1
+    while (before >= 0 && chunks[before]!.text === '' && chunks[before]!.closes === 0) before -= 1
+    const isFallback = chunks[before]?.join === '||'
+    // Za `||` robota mogła wcale nie pójść, a `!` odwraca kod całego potoku.
+    if (isFallback || chunk.isGuarded) for (let i = k; i <= (groups.at(-1)!.later?.end ?? k); i += 1) chunks[i]!.code = null
+    // `exit 0` kończy całość zerem, zanim ruszy to, co stoi dalej. Samo `|| exit` oddaje kod porażki.
+    if (text === 'exit 0' || (text === 'exit' && !isFallback)) for (const one of chunks.slice(k + 1)) if (one.code === 'exit') one.code = null
+  }
 }
 
 function chunksOf(command: unknown): Chunk[] {
@@ -377,8 +458,8 @@ type Part = {
   loop: Loop
   // Stoi w podstawieniu, więc wobec takiej samej roboty łańcucha to tylko przygotowanie.
   isNested: boolean
-  // Jak w `Chunk`.
-  isGuarded: boolean
+  // Jak w `Chunk`. Robota w pętli, w `if`, w funkcji i za `!` kodu nie ma.
+  code: ExitCode
 }
 
 // Program i flagi stoją poza cytatami: ` -i` w skrypcie seda nie robi z odczytu przeróbki.
@@ -404,7 +485,7 @@ function handedOver(text: string): string | undefined {
 function partsOf(chunks: readonly Chunk[], known: Names = new Map()): Part[] {
   const names = namesOf(chunks, known)
   const lastWait = chunks.findLastIndex(({ text, background }) => !background && /^wait(?:\s|$)/u.test(text))
-  return chunks.flatMap(({ text, body, inner, background, loop, isGuarded }, index): Part[] => {
+  return chunks.flatMap(({ text, body, inner, background, loop, code }, index): Part[] => {
     const nested = inner
       .flatMap(chunks => partsOf(chunks, names))
       .map(part => ({ ...part, isNested: true, loop: part.loop ?? loop, kind: HAS_RESULT.has(part.kind) ? ('dig' as const) : part.kind }))
@@ -413,13 +494,13 @@ function partsOf(chunks: readonly Chunk[], known: Names = new Map()): Part[] {
     const handed = handedOver(text)
     if (handed !== undefined) {
       const own = partsOf(scan(handed).chunks, names)
-      return [...own.map(part => ({ ...part, background: isLeft || part.background, isGuarded: isGuarded || part.isGuarded })), ...nested]
+      return [...own.map(part => ({ ...part, background: isLeft || part.background, code: part.code === 'exit' ? code : null })), ...nested]
     }
     const clean = spelled(text, names)
     const outside = clean.replace(QUOTED, 'q')
     const kind = kindOf(clean, outside, body)
     const isHelper = kind === 'look' ? HELPERS.test(clean) : kind === 'dig' ? ONE_LINER.test(outside) : kind === 'wait' && isNap(clean) && loop !== 'until'
-    return [{ kind, text: clean, body, names, isHelper, background: isLeft, loop, isNested: false, isGuarded }, ...nested]
+    return [{ kind, text: clean, body, names, isHelper, background: isLeft, loop, isNested: false, code }, ...nested]
   })
 }
 
@@ -457,12 +538,12 @@ export function inBackground(command: unknown): boolean {
   return parts.length > 0 && parts.every(part => part.kind !== kind || part.background)
 }
 
-// Czy kod łańcucha mówi coś o robocie, która go prowadzi. Pętla, `if`, funkcja i `!` mają własny:
-// `if npm test; then …; fi` kończy się zerem także po padłych testach.
-export function exitTells(command: unknown): boolean {
+// Gdzie stoi kod każdej roboty, która prowadzi łańcuch. Cudze zero nic o niej nie mówi: `npm test | tail`,
+// `npm test; git status` i `if npm test; then …; fi` kończą się zerem także po padłych testach.
+export function exitCodes(command: unknown): ExitCode[] {
   const parts = partsIn(command)
   const kind = leadOf(parts)?.kind
-  return parts.every(part => part.kind !== kind || !part.isGuarded)
+  return parts.filter(part => part.kind === kind).map(part => part.code)
 }
 
 // Scena pieczęci obejmuje też push, tag i PR. Kronika liczy wyłącznie commit, który na pewno był: próbny

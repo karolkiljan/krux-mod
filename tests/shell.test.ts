@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { exitTells, inBackground, isCommitCommand, onlyReads, shellKind, shellWork } from '../hooks/shell'
+import { exitCodes, inBackground, isCommitCommand, onlyReads, shellKind, shellWork } from '../hooks/shell'
 
 test('shell commands are told apart by kind', () => {
   for (const [command, kind] of [
@@ -336,10 +336,14 @@ test('a run left in the background has no result, also inside a group', () => {
   for (const command of ['npm test', 'npm run dev & npm test', 'npm test & wait', '']) expect([command, inBackground(command)]).toEqual([command, false])
 })
 
-// Kod pętli, warunku i funkcji nie jest kodem testów, które w nich stoją.
-test('the exit code tells nothing about work inside a loop, a condition or a function', () => {
+// Zero całości mówi o testach tylko wtedy, gdy niesie ich własny kod. Każdy z tych łańcuchów puszczony w bashu
+// z padłymi testami kończy się: w pierwszej grupie niezerem, w drugiej bywa, że zerem.
+test('the exit code of the chain belongs to the tests only when nothing behind them replaces it', () => {
   for (const command of [
-    'npm test', 'cd a && CI=1 npm test', '(cd a && npm test)', '{ npm test; echo koniec; }', 'bash -lc "cd a && npm test"', 'npm test 2>&1 | tail -5', 'time npm test',
+    'npm test', 'cd a && CI=1 npm test', 'time npm test', 'npm test > log 2>&1', 'yes | npm test', 'npm test;', 'npm test # koniec',
+    'npm test && git push', 'npm test && git push 2>&1 | tail -3', 'npm test && (git push || git push -f)', 'npm test && for r in a b; do git push $r; done', 'npm test &&\n  git push',
+    'npm run lint; npm test', 'npm run lint | tail -3; npm test', 'a || b; npm test', 'a || b && npm test', 'cd a || exit 1; npm test', 'cd a || exit; npm test', 'npm run dev & npm test',
+    '(cd a && npm test)', '(cd a && npm test) && git push', '(\n  cd a\n  npm test\n)', '{ npm test; }', 'time { cd a; npm test; }', '{ cd a; npm test; } > log 2>&1', 'bash -lc "cd a && npm test"',
     'for i in 1 2; do echo $i; done; npm test',
     'if [ -d a ]; then cd a; fi; npm test',
     'q() { psql -c "$1"; }; npm test',
@@ -349,17 +353,27 @@ test('the exit code tells nothing about work inside a loop, a condition or a fun
     'while read -r f; do echo $f; done<lista; npm test',
     'q() { if [ -d a ]; then cd a; fi }; npm test',
     'q() { (for f in a b; do echo $f; done) }; npm test',
-  ]) expect([command, exitTells(command)]).toEqual([command, true])
+  ]) expect([command, exitCodes(command)]).toEqual([command, ['exit']])
   for (const command of [
+    'npm test 2>&1 | tail -5', 'npm test |& tee log', 'npm test |\n  tail -5', '(cd a && npm test) | tail -5', '(npm test && git push) | tail -5', '{ npm test; } 2>&1 | tail -5',
+    'npm test; git status', 'npm test\ngit status', 'npm test > log 2>&1; tail -5 log', '{ npm test; echo koniec; }', '(npm test; ls) && git push', 'npm test; exit 0',
+    'npm test || true', 'npm test && echo tak || echo nie', '(npm test || true) && git push',
+    // Te testy mogły wcale nie pójść.
+    'a || npm test', 'a || (cd b && npm test)', 'a || { cd b; npm test; }', 'a ||\n  npm test', 'a || yes | npm test', '[ -d a ] || exit 0; npm test', '[ -d a ] && exit; npm test',
+    'npm test & wait', '(npm test &) && ls', 'bash -c "npm test | tail -5"', 'bash -c "npm test" | tail -5',
     'for i in 1 2 3; do npm test; done',
     'for d in a b; do cd $d; npm test; done',
     'while read -r f; do npx vitest run $f; done < lista',
     'if npm test; then echo ok; fi',
     'if [ -d a ]; then cd a; npm test; fi',
     'if [ -d a ]; then echo a; elif npm test; then echo b; fi',
-    't() { npx vitest run "$1"; }; t a; t b',
+    'case $1 in\n  a)\n    npm test\n    ;;\nesac',
+    't() { npx vitest run "$1"; }',
+    't() { { npx vitest run "$1"; }; }',
     'function t {\n  npx vitest run "$1" | tail -3\n}\nt a',
     '! npm test',
+    '! yes | npm test',
+    '! (cd a; npm test)',
     'time ! npm test',
     'time for i in 1 2; do npm test > log 2>&1; done',
     'time -p if npm test; then echo ok; fi',
@@ -369,10 +383,27 @@ test('the exit code tells nothing about work inside a loop, a condition or a fun
     'q() { if [ -d a ]; then cd a; fi; }; if npm test; then echo ok; fi',
     'case $1 in a) if [ -d a ]; then cd a; fi;; esac; if npm test; then echo ok; fi',
     'bash -c "for i in 1 2; do npm test; done"',
-    'for d in a b; do bash -c "npx tsc -p $d"; done',
-    // Z dwóch takich samych robót liczy się ta, o której wiadomo mniej.
-    'npx vitest run a; for i in 1 2; do npx vitest run b; done',
-  ]) expect([command, exitTells(command)]).toEqual([command, false])
+  ]) expect([command, exitCodes(command)]).toEqual([command, [null]])
+  // Każda taka sama robota ma własny kod.
+  expect(exitCodes('npx vitest run a && npx vitest run b')).toEqual(['exit', 'exit'])
+  expect(exitCodes('npx vitest run a | tail -3; npx vitest run b')).toEqual([null, 'exit'])
+  expect(exitCodes('npx vitest run a; for i in 1 2; do npx vitest run b; done')).toEqual([null, null])
+  expect(exitCodes('for d in a b; do bash -c "npx tsc -p $d"; done')).toEqual([null])
+})
+
+// `echo "kod $?"` zaraz za testami sam mówi, jak się skończyły.
+test('a code the chain prints itself is found in its output, and only there', () => {
+  const printed = (command: string, output: string) => exitCodes(command).map(code => (code === null || code === 'exit' ? code : [...output.matchAll(code)].map(([, digits]) => digits)))
+  for (const [command, output] of [
+    ['npm test > log 2>&1; echo "exit $?"; tail -3 log', 'exit 1\n 3 pass\n 0 fail'],
+    ['npm test; echo $?', ' 2 pass\n1\n'],
+    ['cd a && npm test\necho "=== kod: $? ==="', 'x\n=== kod: 1 ===\r\ny'],
+    ["npm test > log; echo -e '\\nkod='$?", '\nkod=1'],
+    ['npm test && npx tsc; echo "[a.b] $?"', '[a.b] 1\n[aXb] 0'],
+  ] as const) expect([command, printed(command, output)]).toEqual([command, [['1']]])
+  // Kod filtra, kod po innej komendzie, kod schowany w pliku i w zmiennej.
+  for (const command of ['npm test | tail -3; echo "exit $?"', 'npm test; ls; echo "exit $?"', 'npm test || true; echo "exit $?"', 'npm test & echo "exit $?"', 'npm test; rc=$?; echo "exit $rc"']) expect([command, printed(command, 'exit 0')]).toEqual([command, [null]])
+  for (const command of ['npm test; echo "exit $?" > kod', 'npm test; echo "$name exit $?"']) expect([command, printed(command, 'exit 0')]).toEqual([command, [[]]])
 })
 
 // Pas czyta każdą komendę, także uciętą i dziwną. Wyjątek gubiłby scenę, a wolny wzorzec zatrzymał
@@ -384,7 +415,7 @@ test('any command, also broken or huge, is read quickly and without an error', (
     onlyReads(command)
     inBackground(command)
     isCommitCommand(command)
-    exitTells(command)
+    exitCodes(command)
   }
   const started = performance.now()
   for (const long of [

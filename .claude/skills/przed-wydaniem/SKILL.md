@@ -33,7 +33,7 @@ python3 -m venv .venv && .venv/bin/pip install pyte
   'until:Np.:30' 'type:Powiedz: tak.' 'key:enter' 'until:done:120' 'wait:4' 'shot' 'fg:⚒ Krux'
 ```
 
-Przy podpowiedzi komend `key:esc` idzie przed `key:enter`, inaczej Enter bierze podświetloną. Odrzucone drzewo `ui.render` silnik zgłasza w transkrypcie tylko przy `--plugin-dir`; w zainstalowanej wersji cicho rysuje swoje. Kopalnię pod rozmową widać tylko na pełnym ekranie (`"tui": "fullscreen"` w ustawieniach) i po `/krux tlo on`. Desktop trzeba obejrzeć osobno: pas rysuje się tam jako `Svg`, a dźwięk i iskry po kliknięciu w tło są tylko tam.
+Po zmianie rysunku odpowiedzi dołóż `key:ctrl-o`, `wait:2` i drugi `shot`: w tym widoku nad odpowiedzią nie ma pustego wiersza. Przy podpowiedzi komend `key:esc` idzie przed `key:enter`, inaczej Enter bierze podświetloną. Odrzucone drzewo `ui.render` silnik zgłasza w transkrypcie tylko przy `--plugin-dir`; w zainstalowanej wersji cicho rysuje swoje. Kopalnię pod rozmową widać tylko na pełnym ekranie (`"tui": "fullscreen"` w ustawieniach) i po `/krux tlo on`. Desktop trzeba obejrzeć osobno: pas rysuje się tam jako `Svg`, a dźwięk i iskry po kliknięciu w tło są tylko tam.
 
 ## Głos
 

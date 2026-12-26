@@ -9,7 +9,7 @@ Ten skrypt odpala `claude` w pseudoterminalu, gra kroki i wypisuje ekran tekstem
       --cmd 'claude --model haiku' \
       'until:Np.:30' 'type:Powiedz jedno słowo.' 'key:enter' 'until:⚒ Krux:90' 'wait:3' 'shot'
 
-Kroki: `wait:S`, `type:tekst`, `key:enter|esc|tab|up|down|ctrl-c`,
+Kroki: `wait:S`, `type:tekst`, `key:enter|esc|tab|up|down|ctrl-c|ctrl-o`,
 `until:regex:S` (czeka, aż ekran pasuje), `shot` (tekst ekranu),
 `fg:regex` (kolory znaków w liniach, które pasują). Nieudane `until` kończy kodem 1.
 
@@ -34,7 +34,7 @@ import time
 
 import pyte
 
-KEYS = {'enter': '\r', 'esc': '\x1b', 'tab': '\t', 'up': '\x1b[A', 'down': '\x1b[B', 'ctrl-c': '\x03'}
+KEYS = {'enter': '\r', 'esc': '\x1b', 'tab': '\t', 'up': '\x1b[A', 'down': '\x1b[B', 'ctrl-c': '\x03', 'ctrl-o': '\x0f'}
 
 
 def quiet_claude(directory: str) -> None:
