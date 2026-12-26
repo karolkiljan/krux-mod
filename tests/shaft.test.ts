@@ -1,9 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 
 import { PALETTE, UNDERLAY } from '../hooks/palette'
-import Shaft, { SHAFT_MAX_COLUMNS, SHAFT_MIN, firstClimber, shaftGrid, shaftOf, stepClimber } from '../hooks/shaft'
+import { FINE_COLORS } from '../hooks/fine-scene'
+import { crowded } from '../hooks/octant'
+import Shaft, { SHAFT_MAX_COLUMNS, SHAFT_MIN, fineClimberPose, fineShaftGrid, firstClimber, onLadder, shaftGrid, shaftOf, stepClimber } from '../hooks/shaft'
 import type { Climber, ShaftProps } from '../hooks/shaft'
-import { BODY, WAY_FRAMES } from '../hooks/spacer'
+import { BODY, FINE_BODY, WAY_FRAMES } from '../hooks/spacer'
 import { UNDERLAY_MAX_ROWS } from '../hooks/underlay'
 
 // Od najciaśniejszego pasa po najwyższe okno, jakie dostaje płótno.
@@ -15,29 +17,31 @@ const SIZES = [
   [SHAFT_MAX_COLUMNS, SHAFT_MIN.rows],
   [SHAFT_MAX_COLUMNS, UNDERLAY_MAX_ROWS],
 ] as const
+// Dawny Krux i drobny, większy.
+const BODIES = [BODY, FINE_BODY] as const
 
 const isResting = ({ act }: Climber) => act.kind === 'sit' || act.kind === 'nap' || act.kind === 'stand'
 
 test('the decks and ladders fill the lane from the band to the top, in colours both terminal themes know', () => {
-  for (const [columns, rows] of SIZES) {
-    const grid = shaftGrid(columns, rows, null)
+  for (const body of BODIES) for (const [columns, rows] of SIZES) {
+    const grid = shaftGrid(columns, rows, null, body)
     expect([grid.length, ...new Set(grid.map(row => row.length))]).toEqual([rows * 2, columns])
     expect([...new Set(grid.join(''))].filter(cell => cell !== '.' && (UNDERLAY.dark[cell] === undefined || UNDERLAY.light[cell] === undefined))).toEqual([])
-    const { floors, ladders } = shaftOf(columns, rows)
-    // Nad najwyższym pomostem mieści się ork, a drugiego takiego piętra już nie.
+    const { floors, ladders } = shaftOf(columns, rows, body)
+    // Nad najwyższym pomostem mieści się ork, a drugiego takiego piętra już nie. Drobny stoi na siatce komórek.
     const top = floors.at(-1)!.y
-    expect([columns, rows, floors.length > 1, floors[0]!.y === rows * 2 - 1, top >= BODY, top < 2 * BODY + 12]).toEqual([columns, rows, true, true, true, true])
+    expect([columns, rows, floors.length > 1, floors[0]!.y === rows * 2 - (body === BODY ? 1 : 2), top >= body.tall, top < body.tall + 14]).toEqual([columns, rows, true, true, true, true])
     // Drabina stoi na jednym pomoście i sięga następnego: cały ork ma na obu miejsce obok niej i na niej.
     for (const [k, x] of ladders.entries()) for (const { y, from, to } of [floors[k]!, floors[k + 1]!]) {
-      expect([columns, rows, k, x - 1 >= from, x - 1 + BODY <= to]).toEqual([columns, rows, k, true, true])
+      expect([columns, rows, k, onLadder(x, body) >= from, onLadder(x, body) + body.wide <= to]).toEqual([columns, rows, k, true, true])
       expect(grid[y]!.slice(from, to)).not.toContain('.')
     }
   }
 })
 
 test('Krux walks the decks and climbs the ladders step by step, and gets to every deck', () => {
-  for (const [columns, rows] of SIZES) {
-    const shaft = shaftOf(columns, rows)
+  for (const body of BODIES) for (const [columns, rows] of SIZES) {
+    const shaft = shaftOf(columns, rows, body)
     const visited = new Set<number>()
     const seats = new Set<number>()
     const kinds = new Set<string>()
@@ -49,8 +53,8 @@ test('Krux walks the decks and climbs the ladders step by step, and gets to ever
       me = stepClimber(me, shaft, beat)
       kinds.add(me.act.kind)
       if (me.act.kind === 'hide') continue
-      const deck = shaft.floors.findIndex(({ y, from, to }) => y === me.y && me.x >= from && me.x + BODY <= to)
-      const isOnLadder = shaft.ladders.some((x, k) => me.x === x - 1 && me.y <= shaft.floors[k]!.y && me.y >= shaft.floors[k + 1]!.y)
+      const deck = shaft.floors.findIndex(({ y, from, to }) => y === me.y && me.x >= from && me.x + body.wide <= to)
+      const isOnLadder = shaft.ladders.some((x, k) => me.x === onLadder(x, body) && me.y <= shaft.floors[k]!.y && me.y >= shaft.floors[k + 1]!.y)
       if (isResting(me)) visited.add(deck)
       if (me.act.kind === 'sit') seats.add(me.x)
       // Nic nie pojawia się skokiem: najwyżej piksel na klatkę, a wchodzi od dołu.
@@ -63,6 +67,28 @@ test('Krux walks the decks and climbs the ladders step by step, and gets to ever
     expect(seats.size).toBeGreaterThan(5)
     expect([...kinds]).toEqual(expect.arrayContaining(['rise', 'stand', 'walk', 'climb', 'sit', 'nap']))
   }
+})
+
+test('the fine Krux keeps two colours in a cell on every deck and halfway up every ladder', () => {
+  const poses = new Set<string>()
+  for (const [columns, rows] of [SIZES[0], SIZES[2]]) {
+    const shaft = shaftOf(columns, rows, FINE_BODY)
+    const wrong: unknown[] = []
+    let me = firstClimber(0)
+    for (let beat = 1; beat < 3000; beat += 1) {
+      const before = me
+      me = stepClimber(me, shaft, beat)
+      if (me === before) continue
+      const pose = fineClimberPose(me, 'calm', beat)
+      if (me.act.kind === 'climb') poses.add(`${me.y % 2} ${pose!.rows.join('|')}`)
+      const grid = fineShaftGrid(columns, rows, pose)
+      const strange = [...new Set(grid.join(''))].filter(cell => cell !== '.' && FINE_COLORS[cell] === undefined)
+      if (grid.length !== rows * 4 || grid.some(row => row.length !== columns * 2) || strange.length > 0 || crowded(grid).length > 0) wrong.push([beat, me, strange, crowded(grid)])
+    }
+    expect([columns, rows, wrong.slice(0, 3)]).toEqual([columns, rows, []])
+  }
+  // Dwa chwyty, każdy na siatce komórek i w pół komórki.
+  expect(poses.size).toBe(4)
 })
 
 // Płótno na sztucznej powierzchni: liczy zapisy i pokazuje, czy na rysunku jest zielona skóra Kruxa.
@@ -95,7 +121,7 @@ function mounted(first: ShaftProps) {
   }
 }
 
-const PROPS: ShaftProps = { columns: 20, rows: 26, mood: 'calm', light: false, outing: 0, waits: true }
+const PROPS: ShaftProps = { columns: 20, rows: 26, mood: 'calm', light: false, octants: false, outing: 0, waits: true }
 
 test('the shaft says once a turn that it stands, and while Krux is in the forge its decks cost nothing', () => {
   const shaft = mounted(PROPS)
@@ -169,9 +195,12 @@ test('a new canvas leads him another way each turn', () => {
 })
 
 test('the tallest shaft stays far under the limit of the tree', () => {
-  const shaft = mounted({ ...PROPS, columns: SHAFT_MAX_COLUMNS, rows: UNDERLAY_MAX_ROWS, waits: false })
-  for (let i = 0; i < 400; i += 1) {
-    shaft.step(1)
-    expect(shaft.size()).toBeLessThan(60_000)
+  for (const octants of [false, true]) {
+    const shaft = mounted({ ...PROPS, columns: SHAFT_MAX_COLUMNS, rows: UNDERLAY_MAX_ROWS, octants, waits: false })
+    for (let i = 0; i < 400; i += 1) {
+      shaft.step(1)
+      expect(shaft.size()).toBeLessThan(60_000)
+    }
+    expect([octants, shaft.isSeen()]).toEqual([octants, true])
   }
 })
