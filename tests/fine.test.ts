@@ -4,7 +4,7 @@ import type { ForgeProps } from '../hooks/forge'
 import Forge from '../hooks/forge'
 import { bandPlan } from '../hooks/band'
 import type { BandInput } from '../hooks/band'
-import { FINE_H, FINE_PALETTE, FINE_W, fineFrame } from '../hooks/fine'
+import { FINE_H, FINE_PALETTE, FINE_W, SHORT_H, fineFrame } from '../hooks/fine'
 import { fineHearth } from '../hooks/fine-hearth'
 import { FINE_COLORS, FINE_ROWS, fineBubble, fineFar, fineScene, skullCells } from '../hooks/fine-scene'
 import { CALM } from '../hooks/mood'
@@ -53,9 +53,9 @@ test('octant runs keep ink and ground and join neighbours of the same colours', 
   expect(line).toEqual([{ text: '▀', color: '#00ff00', backgroundColor: '#ff0000' }, { text: ' ' }])
 })
 
-// Osobny test na scenę: silnik testów daje każdemu 5 sekund.
-for (const [scene, acts] of Object.entries(ACTS)) {
-  test(`every ${scene} act has a fine drawing for every orc and mood, with at most two colours in a cell`, async () => {
+// Osobny test na scenę i wysokość pasa: silnik testów daje każdemu 5 sekund.
+for (const [scene, acts] of Object.entries(ACTS)) for (const short of [false, true]) {
+  test(`every ${scene} act has a fine drawing${short ? ' on the low band' : ''} for every orc and mood, with at most two colours in a cell`, async () => {
     const seen = new Set<string>()
     for (const act of acts) {
       const poses = [...entryOf(act), ...Array.from({ length: act.length }, (_, t) => act.loop(t, t))]
@@ -66,9 +66,9 @@ for (const [scene, acts] of Object.entries(ACTS)) {
           const key = `${face}|${rows.join('|')}`
           if (seen.has(key)) continue
           seen.add(key)
-          const fine = fineFrame(rows, face)
+          const fine = fineFrame(rows, face, short)
           if (fine === null) throw new Error(`${act.name} (${face}): nie widać głowy`)
-          if (fine.length !== FINE_H || fine.some(row => row.length !== FINE_W)) throw new Error(`${act.name} (${face}): zły rozmiar`)
+          if (fine.length !== (short ? SHORT_H : FINE_H) || fine.some(row => row.length !== FINE_W)) throw new Error(`${act.name} (${face}): zły rozmiar`)
           clean(`${act.name} (${face})`, fine)
         }
       }
@@ -84,6 +84,19 @@ test('the fine orc keeps the look, the mood and the step of the pose', async () 
   expect(fineFrame(moodOf(STAND, 'grumpy', false))!.join('\n')).not.toBe(calm.join('\n'))
   expect(fineFrame(walker(0))!.join('\n')).not.toBe(fineFrame(walker(1))!.join('\n'))
   expect(fineFrame(walker(0, 'left'))!.join('\n')).not.toBe(fineFrame(walker(0, 'right'))!.join('\n'))
+})
+
+test('the low band keeps the same head, only the body is shorter, and furniture leaves no hole in the face', async () => {
+  for (const face of FACES) for (const rows of [STAND, moodOf(STAND, 'grumpy', false), moodOf(STAND, 'proud', false), withTalk(STAND, 2)]) {
+    const [tall, short] = [fineFrame(rows, face)!, fineFrame(rows, face, true)!]
+    // Pędzel Ochry zaczyna się przy żuchwie, bo niżej nie ma na niego miejsca.
+    if (face !== 'Ochra') expect(short.slice(0, 8)).toEqual(tall.slice(0, 8))
+  }
+  expect(fineFrame(walker(0), 'Krux', true)!.join('\n')).not.toBe(fineFrame(walker(1), 'Krux', true)!.join('\n'))
+  // Krzak sięga brody: twarz zostaje cała.
+  const bush = ACTS.scout.find(act => act.name === 'krzak')!.loop(0, 0)
+  const chin = fineFrame(bush, 'Krux', true)!.slice(4, 8).map(row => row.slice(6, 14))
+  expect(chin.join('')).not.toContain('.')
 })
 
 test('the fine palettes add colours and never repaint an old one', async () => {
@@ -103,9 +116,11 @@ test('both orcs of every duet have a fine drawing', async () => {
   const unique = [...new Map(poses.map(pose => [pose.rows.join('|'), pose])).values()]
   for (const face of FACES) {
     for (const { kind, rows } of unique) {
-      const fine = fineFrame(rows, face)
-      if (fine === null) throw new Error(`${kind} (${face}): nie widać głowy`)
-      clean(`${kind} (${face})`, fine)
+      for (const short of [false, true]) {
+        const fine = fineFrame(rows, face, short)
+        if (fine === null) throw new Error(`${kind} (${face}): nie widać głowy`)
+        clean(`${kind} (${face})`, fine)
+      }
     }
   }
 })
@@ -121,7 +136,7 @@ test('smoothing keeps the size and the place of the drawing', async () => {
 })
 
 test('the hearth keeps to two colours a cell in every frame', async () => {
-  for (let frame = 0; frame < 400; frame += 1) clean(`palenisko ${frame}`, fineHearth(frame))
+  for (let frame = 0; frame < 400; frame += 1) for (const short of [false, true]) clean(`palenisko ${frame}`, fineHearth(frame, short))
 })
 
 test('an orc deep in the room shrinks with the depth and keeps its apron and its step', async () => {
@@ -154,13 +169,12 @@ const AT_WORK: BandInput = {
   held: null, waiting: false, still: false, now: 1_766_650_000_000, columns: 190, rows: 10, hasClient: true,
 }
 
-test('the band keeps its size with the fine drawing, which needs the tall canvas', async () => {
+test('the band keeps its size with the fine drawing, tall or low', async () => {
   expect(bandPlan(AT_WORK).stage).toMatchObject({ height: 6 })
   expect(bandPlan(AT_WORK).stage!.props.fine).toBe(undefined)
   expect(bandPlan({ ...AT_WORK, fine: true }).stage).toMatchObject({ height: 6, props: { fine: true } })
   expect(bandPlan({ ...AT_WORK, fine: true, rows: 7 }).stage).toMatchObject({ height: 6, props: { fine: true } })
-  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage!.height).toBe(3)
-  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage!.props.fine).toBe(undefined)
+  expect(bandPlan({ ...AT_WORK, fine: true, rows: 5 }).stage).toMatchObject({ height: 3, props: { fine: true } })
   // Ten sam rozmiar w każdym oknie, więc kopalnia i szyb pod pasem nie wiedzą, który to rysunek.
   for (let rows = 1; rows <= 12; rows += 1) {
     for (let columns = 40; columns <= 200; columns += 1) {
@@ -171,12 +185,12 @@ test('the band keeps its size with the fine drawing, which needs the tall canvas
   }
 })
 
-test('the canvas in fine signs moves like the old one, on as many rows of the same width', async () => {
+for (const [name, room, height] of [['tall', 12, FINE_ROWS], ['low', 5, SHORT_H / 4]] as const) test(`the ${name} canvas in fine signs moves like the old one, on as many rows of the same width`, async () => {
   const [fine, plain] = [headless(), headless()]
   const widths = new Set<number>()
   let heaviest = 0
   for (let frame = 0; frame < 120; frame += 1) {
-    const at: BandInput = { ...AT_WORK, activity: { scene: frame < 40 ? 'hammer' : 'raven', verb: 'Krux', target: '', startedAt: 0 }, now: AT_WORK.now + frame * 150 }
+    const at: BandInput = { ...AT_WORK, rows: room, activity: { scene: frame < 40 ? 'hammer' : 'raven', verb: 'Krux', target: '', startedAt: 0 }, now: AT_WORK.now + frame * 150 }
     const draw = (extra: Partial<BandInput>, surface: ReturnType<typeof headless>) => drawHeadless(Forge as never, bandPlan({ ...at, ...extra }).stage!.props as ForgeProps, surface)
     const tree = draw({ fine: true }, fine)
     draw({}, plain)
@@ -184,7 +198,7 @@ test('the canvas in fine signs moves like the old one, on as many rows of the sa
     // Drobny rysunek niczego nie zmienia w tym, kto gdzie jest i co robi.
     expect(JSON.stringify(fine.state)).toBe(JSON.stringify(plain.state))
     const rows = tree.props.children as unknown as { props: { children: { props: { children: string[] } }[] } }[]
-    expect(rows.length).toBe(FINE_ROWS)
+    expect(rows.length).toBe(height)
     for (const row of rows) widths.add([...row.props.children.map(run => run.props.children.join('')).join('')].length)
     fine.tick?.()
     plain.tick?.()

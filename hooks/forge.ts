@@ -3,7 +3,7 @@ import type { ClientModule } from 'claude-code'
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
 import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, GOSSIP_RETURN, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
-import { FINE_COLORS, SKULL_ROW, fineBubble, fineScene, skullCells } from './fine-scene'
+import { FINE_COLORS, SKULL_ROW, fineBubble, fineFloor, fineScene, skullCells } from './fine-scene'
 import type { Sign, Standing } from './fine-scene'
 import { gossipAt } from './gossip'
 import { octantRuns } from './octant'
@@ -39,7 +39,7 @@ export type ForgeProps = {
   annex?: number
   // Trzy wiersze nad sceną na dymek, puste, gdy nikt nie mówi: wysokość stoi.
   bubbleRows: boolean
-  // Terminal sam rysuje oktanty: pokój w drobnych znakach.
+  // Terminal sam rysuje oktanty: pas w drobnych znakach.
   fine?: boolean
   orcs: ForgeOrc[]
   bubble: { key: string; text: string; speaker: KruxSpeaker } | null
@@ -1312,9 +1312,10 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     return wall.map((line, y) => line.padEnd(width, '.').slice(0, width) + side[y]!)
   }
   const fine = room && props.fine === true
+  const isLow = props.variant === 'band' && !props.bubbleRows && props.fine === true
   const scene = fine ? [] : room ? signs.reduce((over, mark) => paint(over, mark.rows, mark.x, mark.y), paint(deep.reduce<string[]>((back, orc) => paint(back, orc.rows, orc.x, orc.y), backdrop()), grid, 0, H_FLOOR)) : grid
   const { Box, Text } = surface.elements
-  const lines = fine ? octantRuns(fineScene({ wall: backdrop(), deep, fire: hearthFree ? frame : null, grounded, placed, loads: [...loads, ...flying], signs }, width), FINE_COLORS) : runsOf(scene, props.scale)
+  const lines = fine ? octantRuns(fineScene({ wall: backdrop(), deep, fire: hearthFree ? frame : null, grounded, placed, loads: [...loads, ...flying], signs }, width), FINE_COLORS) : isLow ? octantRuns(fineFloor({ fire: hearthFree ? frame : null, grounded, placed, loads: [...loads, ...flying] }, stage), FINE_COLORS) : runsOf(scene, props.scale)
   const said = props.variant === 'band' ? words : null
   const speaker = said === null ? undefined : actors[said.key]
   // W głębi pomieszczenia ork nie gada: dymek zasłoniłby ścianę, do której właśnie idzie,

@@ -138,7 +138,6 @@ export function bandPlan(input: BandInput): BandPlan {
   const speaker = said === null ? undefined : orcs.find(orc => orc.key === said.key)
   // Wysokość pasa zależy tylko od miejsca, nie od tego, czy ktoś mówi.
   const tall = input.hasClient && input.rows >= TALL_ROWS + 1 && room >= canvasColumns(slots, true)
-  const fine = tall && input.fine === true
   const height = tall ? TALL_ROWS : input.rows >= LOW_ROWS && fit >= 1 ? LOW_ROWS : 0
   const inCanvas = tall && said !== null && speaker !== undefined
   const verb = lounging ? 'Krux czekać na hordę' : working ? (input.activity?.verb ?? 'Krux rozpalać palenisko') : input.away === true ? strollVerb(input.total) : restVerb(input.strikes, input.total, tall && !input.still && hasHearth(room, slots))
@@ -166,7 +165,7 @@ export function bandPlan(input: BandInput): BandPlan {
     red: input.red === true,
     blessed: input.blessed === true,
     bubbleRows: tall,
-    ...(fine ? { fine } : {}),
+    ...(input.fine === true ? { fine: true } : {}),
     ...(annex > 0 ? { annex } : {}),
     orcs,
     bubble: inCanvas ? { key: speaker!.key, text: said!.text, speaker: said!.speaker } : null,

@@ -32,7 +32,8 @@ function flames(frame: number): string[] {
   return rows.map(row => row.join(''))
 }
 
-export function fineHearth(frame: number): string[] {
+// Niskie palenisko nie ma progu: ogień stoi na podłodze.
+export function fineHearth(frame: number, short = false): string[] {
   // Nadproże, boki i próg z kamienia; ogień siedzi w dwóch wierszach komórek między nimi.
-  return overlay([...LINTEL, ...SIDES, ...SIDES, ...BASE], flames(frame), 2, 4)
+  return overlay([...LINTEL, ...SIDES, ...SIDES, ...(short ? [] : BASE)], flames(frame), 2, 4)
 }

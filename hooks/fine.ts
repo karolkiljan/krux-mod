@@ -6,7 +6,7 @@
 import { NAMELESS_APRON } from './apron'
 import type { Face } from './apron'
 import { headOf } from './fidget'
-import { CELL_H, overlay } from './octant'
+import { CELL_H, CELL_W, overlay } from './octant'
 import { ROSTER } from './roster'
 import { fineProps } from './tiles'
 import { H, W, pad } from './stage'
@@ -17,13 +17,15 @@ export const FINE_LEFT = 2
 export const FINE_W = FINE_LEFT + W * 2
 export const FINE_H = 16
 const LIFT = FINE_H - H * 2
+// Na niskim pasie, 3 wiersze: ta sama głowa, a pod nią sam fartuch i nogi.
+export const SHORT_H = H * 2
 
 // Odcienie skóry, których dawna paleta nie ma.
 export const FINE_PALETTE: Readonly<Record<string, string>> = { 1: '#83c653', 2: '#417a29', 3: '#1f3312' }
 
 type Look = 'mid' | 'left' | 'right' | 'shut'
 export type Head = { look: Look; eye: 'r' | 'y'; frown: boolean; mouth: 'shut' | 'slit' | 'open'; face: Face }
-type Pose = Head & { low: boolean; feet: 'apart' | 'together'; arms: readonly [boolean, boolean] }
+type Pose = Head & { low: boolean; feet: 'apart' | 'together'; arms: readonly [boolean, boolean]; short: boolean }
 
 // Lewe piksele oczu w wierszu głowy: źrenica i białko. Oko prosto to dwa piksele źrenicy.
 const EYES: Record<Exclude<Look, 'shut'>, { pupil: readonly number[]; white: readonly number[] }> = {
@@ -71,28 +73,45 @@ export function headRows({ look, eye, frown, mouth, face }: Head): string[] {
 }
 
 // Tułów z klamrą, ręce i nogi: druga połowa orka. W przykucu zostaje z niej jedno pasmo.
-function bodyRows({ low, face, feet, arms }: Pose): string[] {
-  const chest = low ? [] : ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb']
+function bodyRows({ low, face, feet, arms, short }: Pose): string[] {
+  const chest = low || short ? [] : ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb']
   const legs = low
     ? ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', '22bbbb22']
+    : short ? ['bbbbbbbb', 'bbbbbbbb', ...(feet === 'apart' ? ['22....22', '22....22'] : ['..2222..', '..2222..'])]
     : feet === 'apart' ? ['bbyyyybb', 'bb....bb', '22....22', '22....22'] : ['bbyyyybb', '..2222..', '..2222..', '..2222..']
   // Ręka wyciągnięta do narzędzia przychodzi z klatki czynności: zostaje po niej samo ramię.
-  const sleeve = (hangs: boolean) => (low ? (hangs ? ['..gg', '.ggg', '.ggg', '....'] : ['..gg', '..gg', '..gg', '....']) : hangs ? ['...g', '..gg', '.ggg', '.ggg', '.gg.', '....', '....', '....'] : ['...g', '..gg', '..gg', '..gg', '..gg', '....', '....', '....'])
+  const tight = ['..gg', '..gg', '..gg', '....']
+  const sleeve = (hangs: boolean) => (low || short ? (hangs && !(low && short) ? ['..gg', '.ggg', '.ggg', '....'] : tight) : hangs ? ['...g', '..gg', '.ggg', '.ggg', '.gg.', '....', '....', '....'] : ['...g', '..gg', '..gg', '..gg', '..gg', '....', '....', '....'])
   const [left, right] = arms.map(sleeve) as [string[], string[]]
   const apron = face === 'Krux' ? 'b' : face === null ? NAMELESS_APRON : ROSTER[face].apron
   return [...chest, ...legs].map((row, y) => left[y]! + row.replaceAll('b', apron) + [...right[y]!].reverse().join(''))
 }
 
 function orc(pose: Pose): string[] {
-  const { low, face } = pose
-  const drop = low ? CELL_H : 0
+  const { low, face, short } = pose
+  const drop = low && !short ? CELL_H : 0
   const rows = [...Array.from({ length: drop }, () => ''), ...headRows(pose), ...bodyRows(pose)].map(row => row.padEnd(ORC_WIDE, '.'))
   const badge = face === null || face === 'Krux' ? undefined : BADGES[face]
-  return badge === undefined ? rows : overlay(rows, badge.rows, badge.x, badge.y + drop)
+  return badge === undefined ? rows : overlay(rows, badge.rows, badge.x, Math.min(badge.y + drop, rows.length - CELL_H * Math.ceil(badge.rows.length / CELL_H)))
+}
+
+// Na niskim pasie mebel sięga twarzy: gdzie zrobiłby w niej dziurę, tam wygrywa twarz.
+function unholed(whole: readonly string[], body: readonly string[]): string[] {
+  const out = [...whole]
+  for (let y = 0; y < 2 * CELL_H; y += CELL_H) {
+    for (let x = 0; x < FINE_W; x += CELL_W) {
+      const cell = (rows: readonly string[]) => rows.slice(y, y + CELL_H).map(row => row.slice(x, x + CELL_W)).join('')
+      const [now, face] = [cell(whole), cell(body)]
+      if (face.includes('.') || !now.includes('.')) continue
+      for (let dy = 0; dy < CELL_H; dy += 1) out[y + dy] = out[y + dy]!.slice(0, x) + body[y + dy]!.slice(x, x + CELL_W) + out[y + dy]!.slice(x + CELL_W)
+    }
+  }
+  return out
 }
 
 // Drobny ork na pozie `rows` (przed `dress`): `null`, gdy na klatce nie widać głowy.
-export function fineFrame(rows: Frame, face: Face = 'Krux'): string[] | null {
+export function fineFrame(rows: Frame, face: Face = 'Krux', short = false): string[] | null {
+  const [height, lift] = short ? [SHORT_H, 0] : [FINE_H, LIFT]
   const grid = pad(rows)
   // Dumne oczy są złote, a głowy szuka się po czerwonych.
   const head = headOf(grid.map(row => row.replace(/y(?=ggy)|(?<=ygg)y/gu, 'r')))
@@ -118,18 +137,22 @@ export function fineFrame(rows: Frame, face: Face = 'Krux'): string[] | null {
   // Z dawnej klatki zostaje wszystko, czego nie rysuje drobny ork: narzędzia, meble, wyciągnięta ręka.
   const apron = face === 'Krux' ? 'b' : face === null ? NAMELESS_APRON : ROSTER[face].apron
   const rest = grid.map((row, cy) => [...row].map((cell, cx) => (own(cx, cy) ? '.' : cell === 'b' ? apron : cell)).join(''))
-  const props = fineProps(rest, LIFT).map(row => '.'.repeat(FINE_LEFT) + row)
-  const empty = Array.from({ length: FINE_H }, () => '.'.repeat(FINE_W))
+  const props = fineProps(rest, lift).map(row => '.'.repeat(FINE_LEFT) + row)
+  const empty = Array.from({ length: height }, () => '.'.repeat(FINE_W))
   const left = FINE_LEFT + x * 2 - 4
   if (!upright) {
     // Głowa nad tułowiem, który został w dawnych pikselach; w pionie siada na siatce komórek.
-    const y = Math.min(FINE_H - 2 * CELL_H, Math.floor((LIFT + top * 2) / CELL_H) * CELL_H)
+    const y = Math.min(height - 2 * CELL_H, Math.floor((lift + top * 2) / CELL_H) * CELL_H)
     return overlay(overlay(empty, props), headRows({ look, eye, frown, mouth, face }), left, y)
   }
+  // Na niskim pasie ręka zwisa tylko tam, gdzie obok jest pusto: spod mebla wystawałaby sama dłoń.
+  const hangs = (beside: number, shoulder: number) => (short ? at(beside, 3) === '.' && 'bg'.includes(at(shoulder, 3)) : !'gG'.includes(at(beside, 3)))
   const pose: Pose = {
-    look, eye, frown, face, mouth, low: top === 1,
+    look, eye, frown, face, mouth, short, low: top === 1,
     feet: top === 0 && at(1, 5) === 'G' && at(0, 5) !== 'G' ? 'together' : 'apart',
-    arms: [!'gG'.includes(at(-2, 3)), !'gG'.includes(at(5, 3))],
+    arms: [hangs(-2, -1), hangs(5, 4)],
   }
-  return overlay(overlay(empty, orc(pose), left, 0), props)
+  const body = overlay(empty, orc(pose), left, 0)
+  const whole = overlay(body, props)
+  return short ? unholed(whole, body) : whole
 }
