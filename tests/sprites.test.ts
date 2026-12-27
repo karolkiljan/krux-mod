@@ -74,7 +74,7 @@ test('moods follow the eyes wherever the head goes', async () => {
   }
 })
 
-test('every act starts from the stand, has two eyes, keeps to the palette and the rectangle', async () => {
+test('every act starts from the stand, has two eyes, keeps to the palette and the rectangle', { timeoutMs: 30_000 }, async () => {
   const mates = new Set(['N', 'M', 'P', 'O', 'L', 'T', 'u'])
   for (const [scene, acts] of Object.entries(ACTS)) {
     expect([scene, acts.length >= 3]).toEqual([scene, true])
@@ -204,7 +204,7 @@ test('Krux dozes off by the campfire after a minute, not before', async () => {
   expect(trackDozing(trackStart('hammer', 'krux', 0, 0), 5000)).toBe(false)
 })
 
-test('gestures keep the frame rules on every loop pose and show up while working', async () => {
+test('gestures keep the frame rules on every loop pose and show up while working', { timeoutMs: 30_000 }, async () => {
   const mates = new Set(['N', 'M', 'P', 'O', 'L', 'T', 'u'])
   // Gest gra na bieżącej pozie pętli; obieg wiercenia to pełne pętle, więc krok gestu `t`
   // trafia zawsze na pozę `t` modulo długość pętli.

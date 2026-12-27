@@ -23,8 +23,8 @@ export type CrewEvent =
   | { kind: 'mate-event'; agentId: string; event: KruxEvent }
   // Pętla kumpla skończona: oddaje zwój i schodzi ze sceny razem ze swoim krokiem.
   | { kind: 'mate-done'; agentId: string }
-  // Silnik widzi przy życiu tylko tych; reszta schodzi bez zakończenia i bez zwoju.
-  | { kind: 'running'; ids: ReadonlySet<string> }
+  // Tych silnik nie widzi już przy życiu: schodzą bez zakończenia i bez zwoju.
+  | { kind: 'gone'; ids: ReadonlySet<string> }
   // Minął czas znaków.
   | { kind: 'expire' }
 
@@ -76,10 +76,10 @@ export function crewAfter(crew: KruxCrew, event: CrewEvent, now: number): KruxCr
         cues: cued(crew, { key: event.agentId, kind: 'handoff', until: now + EVENT_HOLD_MS }, now),
       }
     }
-    case 'running': {
-      const left = members.filter(other => event.ids.has(other.agentId))
+    case 'gone': {
+      const left = members.filter(other => !event.ids.has(other.agentId))
       if (left.length === members.length) return crew
-      return { ...crew, members: left, bubble: bubble !== null && !event.ids.has(bubble.key) ? null : bubble }
+      return { ...crew, members: left, bubble: bubble !== null && event.ids.has(bubble.key) ? null : bubble }
     }
     case 'expire': {
       const cues = cuesOf(crew)

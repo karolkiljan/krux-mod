@@ -338,10 +338,13 @@ function watchCrew($: EngineInterface): void {
   watching = true
   $.clock.after(CREW_CHECK_MS, async () => {
     watching = false
+    // Kto wejdzie, zanim przyjdzie lista, tego na niej nie ma, a żyje: schodzą tylko ci, o których pytamy.
+    const asked = (await read($, crew)).members.map(member => member.agentId)
     // Bez listy zegar staje, a scena zostaje: ruszy go następny kumpel.
     const agents = await $.agent.list().catch(() => null)
     if (agents === null) return
-    await crewStep($, { kind: 'running', ids: new Set(agents.filter(agent => ALIVE.has(agent.status)).map(agent => agent.id)) })
+    const alive = new Set(agents.filter(agent => ALIVE.has(agent.status)).map(agent => agent.id))
+    await crewStep($, { kind: 'gone', ids: new Set(asked.filter(id => !alive.has(id))) })
     if ((await read($, crew)).members.length > 0) watchCrew($)
   })
 }
@@ -542,6 +545,16 @@ async function writeOrcaScene($: EngineInterface, ended = false): Promise<void> 
   orcaWritten = key
 }
 
+// Koniec sesji w pliku. Zapis, który czekał na zegar, już nie idzie: zdjąłby z pliku `ended` i panel Orca
+// trzymałby się skończonej sesji.
+async function closeOrca($: EngineInterface): Promise<void> {
+  if (orcaFile === undefined || orcaFile === null) return
+  orcaTimer?.cancel()
+  orcaTimer = null
+  await writeOrcaScene($, true).catch(error => debug($, 'most do Orca', error))
+  orcaFile = null
+}
+
 function orcaSoon($: EngineInterface): void {
   if (orcaFile === null || orcaTimer !== null) return
   orcaTimer = $.clock.after(ORCA_SCENE_DEBOUNCE, async () => {
@@ -616,7 +629,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'krux',
         description: 'Kuźnia Kruxa: persona, animacje, kowal, tło i kopalnia',
-        argumentHint: '[on|off|animacje|kowal|spacer|tlo|dzwiek|kopalnia|status]',
+        argumentHint: '[on|off|animacje|kowal|spacer|tlo|dzwiek|czat|kopalnia|status]',
         immediate: true,
       })
     } catch (error) {
@@ -637,13 +650,14 @@ export const register: Register = on => {
 
   // Koniec sesji: plik sceny dostaje `ended`, więc panel Orca ją pomija.
   on('session.end', async ($, e, next) => {
-    if (orcaFile !== undefined && orcaFile !== null) await writeOrcaScene($, true).catch(error => debug($, 'most do Orca', error))
+    await closeOrca($)
     return next(e)
   })
 
   // /clear, /resume i /branch zerują $.state, a session.start już nie wraca.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
-    // Nowe id sesji: plik sceny liczy się od nowa, zanim `loadSession` ruszy atomy i zapis.
+    // Nowe id sesji: dawny plik sceny się kończy, a nowy liczy od nowa, zanim `loadSession` ruszy atomy i zapis.
+    await closeOrca($)
     hostReset()
     await loadSession($)
     orcaSoon($)
@@ -683,6 +697,8 @@ export const register: Register = on => {
       }
       case 'toggle': {
         const { next, on: isOn, note } = await setMode($, command.toggle)
+        // Ta notka idzie z komendą, więc starsza, z panelu, już kłamie.
+        if (note !== null) pendingNote = null
         const text = `${userLine(command.toggle.mode, isOn)}\n${statusLine(next)}`
         return note ? { text, context: [note] } : { text }
       }
@@ -1125,7 +1141,8 @@ export const register: Register = on => {
         dimColor: !now[mode],
         onPress: async () => {
           const { on: isOn, note } = await setMode($, { mode, on: 'flip' })
-          if (note !== null) pendingNote = note
+          // Drugie przełączenie przed następnym promptem wraca do tego, co model już wie.
+          if (note !== null) pendingNote = pendingNote === null ? note : null
           $.ui.toast(userLine(mode, isOn))
         },
       })

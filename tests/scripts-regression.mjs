@@ -9,6 +9,7 @@ import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { builtinModules, createRequire, stripTypeScriptTypes } from 'node:module'
 import { ROSTER } from '../hooks/roster.ts'
+import { pickScene } from '../orca/worker.ts'
 
 const sourceOf = file => fs.readFileSync(file, 'utf8').replace(/^import .*\n/gmu, '').replace(/\nmain\(\)\.catch[\s\S]*$/u, '')
 // Kawałki PNG z kontrolą CRC-32 i piksele z IDAT (8 bitów, RGB, filtr 0 w każdym wierszu).
@@ -371,4 +372,16 @@ test('persona examples name Morra and the mates without a gendered pronoun', () 
   lines.forEach((line, at) => {
     if (line.startsWith('Krux:') && names.test(line)) assert.doesNotMatch(line, pronoun, `voice/persona.md:${at + 1}`)
   })
+})
+
+test('of the scene files of one Orca session the panel takes the one still being written', () => {
+  const scene = (session, at, more = {}) => ({ session, orcaSession: 'orca-1', at, working: false, ended: false, ...more })
+  const picked = (scenes, last = 'orca-1') => pickScene(scenes, last, new Set(['orca-1']))?.session
+  // Po `/clear` bez zakończenia (padnięta sesja) zostają dwa żywe pliki, w dowolnej kolejności na dysku.
+  assert.equal(picked([scene('old', 1), scene('new', 9)]), 'new')
+  assert.equal(picked([scene('new', 9), scene('old', 1)]), 'new')
+  assert.equal(picked([scene('old', 1), scene('new', 9, { ended: true })]), 'old')
+  // Bez wskazanej sesji najpierw pracująca, dopiero potem najnowsza.
+  assert.equal(picked([scene('new', 9), scene('busy', 1, { working: true })], null), 'busy')
+  assert.equal(picked([scene('old', 1), scene('new', 9)], null), 'new')
 })

@@ -21,6 +21,8 @@ npx -y -p typescript@5 tsc -p orca
 
 Trójka na końcu to pluginy Orca (`orca-plugin.json` w korzeniu i `orca/motyw/`). `tsc -p orca` wymaga `.orca/` z `orca plugin types .`. Wersję pluginu Orca podbija się osobno, w `orca-plugin.json` i `orca/motyw/orca-plugin.json`.
 
+Walidację, testy moda i testy skryptów puszcza też GitHub Actions przy każdym PR (`.github/workflows/testy.yml`), bez Maca; reszta listy i zrzuty zostają na komputerze.
+
 `--strict` traktuje ostrzeżenia jak błędy. Testy skryptów potrzebują `.venv` z `pyte` (niżej), bez niego pomijają zrzuty ekranu. `tag --dry-run` puszcza się po commicie wydania, bo brudne drzewo odrzuca; sam tag jest potrzebny dopiero wtedy, gdy inny plugin zadeklaruje zakres wersji na ten. `tsc` potrzebuje typów z `.claude-plugin/types/`, które silnik kładzie po pierwszym `claude --plugin-dir .`.
 
 ## Zrzut ekranu

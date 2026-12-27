@@ -201,3 +201,11 @@ test('a tool chunk names the tool, but Bash waits for its command', async () => 
   expect(describeToolAhead('Read')).toEqual(describeTool('Read', {}))
   expect(describeToolAhead('Agent', 3)).toEqual(describeTool('Agent', {}, 3))
 })
+
+test('a long caption is cut between whole characters, never inside an emoji', () => {
+  for (let lead = 20; lead <= 60; lead += 1) {
+    for (const { target } of [describeTool('Grep', { pattern: `${'a'.repeat(lead)}🙂👩‍🏭🙂🙂🙂🙂🙂` }), describeTool('Bash', { command: `echo ${'a'.repeat(lead)}🙂👩‍🏭🙂🙂🙂🙂🙂` })]) {
+      expect(target).not.toMatch(/\p{Surrogate}|\u200d…/u)
+    }
+  }
+})
