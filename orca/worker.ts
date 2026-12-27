@@ -27,11 +27,11 @@ const POLL_MS = 5000
 // tego obszaru nie ma sceny.
 export function pickScene(scenes: readonly OrcaScene[], lastSession: string | null, workspace: ReadonlySet<string>): OrcaScene | null {
   const here = (id: string | null) => id !== null && workspace.has(id)
-  const live = scenes.filter(scene => !scene.ended && (here(scene.session) || here(scene.orcaSession)))
+  // Od najnowszej: po `/clear` ta sama sesja Orca ma dwa pliki, a liczy się ten, który jeszcze pisze.
+  const live = scenes.filter(scene => !scene.ended && (here(scene.session) || here(scene.orcaSession))).sort((a, b) => b.at - a.at)
   const own = lastSession === null ? undefined : live.find(scene => scene.session === lastSession || scene.orcaSession === lastSession)
   if (own !== undefined) return own
-  const sorted = [...live].sort((a, b) => Number(b.working) - Number(a.working) || b.at - a.at)
-  return sorted[0] ?? null
+  return live.find(scene => scene.working) ?? live[0] ?? null
 }
 
 // Tekst i kolor pasa stanu z tej samej sceny, którą rysuje panel.

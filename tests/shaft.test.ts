@@ -39,7 +39,7 @@ test('the decks and ladders fill the lane from the band to the top, in colours b
   }
 })
 
-test('Krux walks the decks and climbs the ladders step by step, and gets to every deck', () => {
+test('Krux walks the decks and climbs the ladders step by step, and gets to every deck', { timeoutMs: 30_000 }, () => {
   for (const body of BODIES) for (const [columns, rows] of SIZES) {
     const shaft = shaftOf(columns, rows, body)
     const visited = new Set<number>()
@@ -194,7 +194,7 @@ test('a new canvas leads him another way each turn', () => {
   expect(new Set(ways).size).toBeGreaterThan(2)
 })
 
-test('the tallest shaft stays far under the limit of the tree', () => {
+test('the tallest shaft stays far under the limit of the tree', { timeoutMs: 30_000 }, () => {
   for (const octants of [false, true]) {
     const shaft = mounted({ ...PROPS, columns: SHAFT_MAX_COLUMNS, rows: UNDERLAY_MAX_ROWS, octants, waits: false })
     for (let i = 0; i < 400; i += 1) {

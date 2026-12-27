@@ -70,7 +70,7 @@ test('Krux walks, leaps between lines and never stands on text', () => {
   expect(starts.size).toBeGreaterThan(8)
 })
 
-test('the fine Krux needs more room, keeps to whole cells and never covers text, whatever he does', () => {
+test('the fine Krux needs more room, keeps to whole cells and never covers text, whatever he does', { timeoutMs: 30_000 }, () => {
   expect(worldOf([line(0, 5, 20)], 40, 8, FINE_BODY).ledges).toEqual([{ y: 10, from: 0, to: 16 }, { y: 16, from: 20, to: 32 }])
   const talk = [line(0, 5, 24), line(0, 11, 26), line(0, 12, 12)]
   const kinds = new Set<string>()

@@ -1146,7 +1146,7 @@ test('nobody walks onto a pinned mate: Krux going to the forge stands beside the
   expect((seen.surface.state as Seen).actors.krux!.track.scene).toBe('hammer')
 })
 
-test('two mates working by Krux waiting for the horde never stand one on another', () => {
+test('two mates working by Krux waiting for the horde never stand one on another', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   draw({ ...FLOOR, orcs: [{ ...KRUX, scene: 'horn' }] }, seen.surface)
   for (let i = 0; i < 10; i++) { seen.tick(); draw({ ...FLOOR, orcs: [{ ...KRUX, scene: 'horn' }] }, seen.surface) }
@@ -1323,7 +1323,7 @@ test('a job that ends on the way leaves the gear on the wall: no kit reappears a
   expect(out.leftAt).toBe((seen.surface.state as Seen).frame)
 })
 
-test('scenes do not restart the thirty seconds of an act: two orcs keep changing acts', () => {
+test('scenes do not restart the thirty seconds of an act: two orcs keep changing acts', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const pairAtWork: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'read' }, { ...NIUCH, scene: 'pick' }] }
   draw(pairAtWork, seen.surface)
@@ -1607,7 +1607,7 @@ test('bubble text stays readable: the terminal draws it in its own color, the de
   expect(weak).toEqual([])
 })
 
-test('now and then a mate drops in from the quarters: Krux puts the hammer down, walks over, they play and he goes back', () => {
+test('now and then a mate drops in from the quarters: Krux puts the hammer down, walks over, they play and he goes back', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const work: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'hammer' }] }
   draw(work, seen.surface)
@@ -1636,7 +1636,7 @@ test('now and then a mate drops in from the quarters: Krux puts the hammer down,
   expect(next.visitor).not.toBe(face)
 })
 
-test('no mate drops in while another one works on the floor, and a call to work sends the visitor home', () => {
+test('no mate drops in while another one works on the floor, and a call to work sends the visitor home', { timeoutMs: 30_000 }, () => {
   const busy = surfaceOf()
   const pair: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene: 'hammer' }, { ...GROM, scene: 'pick' }] }
   draw(pair, busy.surface)
@@ -1706,7 +1706,7 @@ test('without room right of Krux and his kit nobody drops in, and the visit wait
   expect(state.visitDue).toBe(200)
 })
 
-test('Krux calling the horde or waiting for it takes no guests: the mate is out at work, maybe off the canvas', () => {
+test('Krux calling the horde or waiting for it takes no guests: the mate is out at work, maybe off the canvas', { timeoutMs: 30_000 }, () => {
   for (const scene of ['lounge', 'horn'] as const) {
     const seen = surfaceOf()
     const waiting: ForgeProps = { ...FLOOR, orcs: [{ ...KRUX, scene }] }

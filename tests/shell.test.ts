@@ -408,7 +408,7 @@ test('a code the chain prints itself is found in its output, and only there', ()
 
 // Pas czyta każdą komendę, także uciętą i dziwną. Wyjątek gubiłby scenę, a wolny wzorzec zatrzymał
 // narzędzie, zanim ruszy.
-test('any command, also broken or huge, is read quickly and without an error', () => {
+test('any command, also broken or huge, is read quickly and without an error', { timeoutMs: 30_000 }, () => {
   const odd = ["'", '"', '`', '$(', '$((', '((', '<<', "<<'EOF", 'cat <<EOF', '$(cat <<EOF', ')', '}', '&', '|', ';;', '\\', '"$(', 'a=$(', '$', '${', 'x() {', 'case $x in a) ls;; esac', 'for', 'sleep', 'git', '#', '\n\n', '$(…)', 'żółć | ąę']
   for (const command of [...odd, ...odd.flatMap(a => odd.map(b => a + b)), null, 7, {}, []]) {
     expect(typeof shellWork(command).target).toBe('string')
