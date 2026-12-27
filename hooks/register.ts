@@ -82,6 +82,8 @@ const FOOT_BARE = 7
 const CHAT_HEAD = 8
 const CHAT_HEAD_COLUMNS = 100
 const chatGap = (columns: number) => Math.floor(columns / 6)
+// Szyb stoi w tym odstępie, przy prawej krawędzi rozmowy.
+const shaftLane = (columns: number) => Math.min(SHAFT_MAX_COLUMNS, chatGap(columns))
 // Kolumny kreski (`quote` ma pustą kolumnę także z prawej) i tabliczki przy odpowiedzi.
 const RULE = 2
 const PLATE = 7
@@ -126,6 +128,9 @@ const inForge = new Set<string>()
 // rozmowy. Czy silnik rysuje tę warstwę, wie tylko płótno, więc samo mówi, że stoi, w każdej turze od
 // nowa: gdy silnik zdejmie ją po cichu, Krux wraca na dół rozmowy, zamiast zniknąć.
 const shafts = new Set<string>()
+// Powierzchnie, które oddały szybowi prawy pas rozmowy. `shafts` pustoszeje co turę, a wiadomości Morry
+// mają przez to nie skakać, więc pas zostaje zajęty, póki szyb ma gdzie stać.
+const lanes = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
@@ -578,11 +583,14 @@ function markForge($: EngineInterface, surface: string, now: KruxModes, data: un
   if (!isIn && now.spacer) $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
-// Szyb stanął albo zniknął: Krux na spacerze zmienia miejsce, więc rysują się oba płótna.
+// Szyb stanął albo zniknął: Krux na spacerze zmienia miejsce, więc rysują się oba płótna, a wiadomości
+// Morry schodzą z pasa albo na niego wracają.
 function markShaft($: EngineInterface, surface: string, isUp: boolean): void {
-  if (isUp === shafts.has(surface)) return
-  if (isUp) shafts.add(surface)
-  else shafts.delete(surface)
+  if (isUp === shafts.has(surface) && isUp === lanes.has(surface)) return
+  for (const marked of [shafts, lanes]) {
+    if (isUp) marked.add(surface)
+    else marked.delete(surface)
+  }
   $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
@@ -925,7 +933,10 @@ export const register: Register = on => {
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
     if ((await read($, modes)).czat) {
-      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(e.viewport?.columns ?? 0), paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
+      const columns = e.viewport?.columns ?? 0
+      // Tekst zasłania szyb, a ta wiadomość stoi z prawej, więc zostawia mu jego pas.
+      const lane = lanes.has(e.surface) ? shaftLane(columns) : 0
+      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(columns), marginRight: lane, paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
     }
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: MORRA_COLOR, children: [NAMEPLATE.morra] })] })
     return Box({ flexDirection: 'column-reverse', children: [theirs, plate] })
@@ -1045,7 +1056,7 @@ export const register: Register = on => {
     const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     const talk = e.viewport?.columns ?? e.props.columns
-    const lane = Math.min(SHAFT_MAX_COLUMNS, chatGap(talk))
+    const lane = shaftLane(talk)
     // Zawsze z miejscem na pas: przy `kowal off` pas staje i znika co turę, a pomosty mają stać.
     const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - FOOT_WITH_BAND)
     const hasShaft = now.persona && now.animacje && now.spacer && now.czat && lane >= SHAFT_MIN.columns && tall >= SHAFT_MIN.rows && !faulted.has('shaft.ts')

@@ -2286,6 +2286,34 @@ test('one Krux at a time also with the shaft: forge, then ladders, and the botto
   expect([await isOnTalk(), await isInShaft()]).toEqual([false, true])
 })
 
+test('Morra’s messages leave the shaft its lane, and stay put from turn to turn', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  await command($, 'spacer on')
+  await command($, 'czat on')
+  const marginOf = async (columns = 120) => {
+    const ui = await $.ui.mount({ plugin: 'krux-mod', component: 'UserMessage', requestId: 'u1', surface: 'terminal', viewport: { columns, rows: 40 }, props: { text: 'Kuj.', origin: { kind: 'composer' }, isExpanded: false } } as never)
+    const margin = (await ui.find({ key: 'bubble' }))!.props.marginRight
+    await ui.unmount()
+    return margin
+  }
+  // Póki płótno nie powie, że stoi, wiadomość stoi przy krawędzi.
+  expect(await marginOf()).toBe(0)
+  const under = await $.ui.mount(SHAFT)
+  await under.advance(FRAME_MS)
+  expect([await marginOf(), (await shaftIn(under))!.columns]).toEqual([20, 20])
+  // Szyb szerszy od `SHAFT_MAX_COLUMNS` nie bywa, więc wiadomość nie odsuwa się dalej.
+  expect(await marginOf(300)).toBe(26)
+  // Nowa tura czeka na nowy meldunek płótna, a wiadomość przez ten czas nie skacze.
+  await $.turn.start({ text: 'kuj', turnId: 't1' })
+  expect(await marginOf()).toBe(20)
+  // Bez szybu wraca do krawędzi.
+  await command($, 'spacer off')
+  await under.redraw(SHAFT.props)
+  expect(await shaftIn(under)).toBeUndefined()
+  expect(await marginOf()).toBe(0)
+})
+
 test('in Ghostty the fine Krux leaves the forge before the one on the ladders shows up', async ($, on) => {
   const extras: Extras = { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } }
   const clock = engine(on, new Map(), extras)
