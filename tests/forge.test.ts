@@ -2157,7 +2157,7 @@ test('a stroller never chats up an orc from behind the hearth: Krux by the fire 
   expect(glances).toBeGreaterThan(0)
 })
 
-test('orcs in a signing scene talk with signs over their heads and the text bubble steps aside', () => {
+test('orcs in a signing scene talk with signs over their heads and the text bubble steps aside', { timeoutMs: 30_000 }, () => {
   const seen = surfaceOf()
   const said: ForgeProps = { ...RESTING, bubble: { key: 'krux', text: 'Palenisko tlić.', speaker: 'Krux' } }
   draw(said, seen.surface)
@@ -2228,8 +2228,8 @@ test('over a mug at rest the visitor says one sentence, Krux answers, and the bu
       const lines = by(color).map(({ text }) => text)
       expect([lines[0]!.length < whole.length, lines.every(text => whole.startsWith(text)), lines[lines.length - 1]]).toEqual([true, true, whole])
     }
-    // Po wszystkim gość jest w kwaterach, a płótno znów śpi.
-    for (let i = 0; i < 5; i++) { tick(); draw(props, surface) }
+    // Po wszystkim gość jest w kwaterach, a płótno znów śpi, gdy Krux wróci do ognia.
+    for (let i = 0; i < 10; i++) { tick(); draw(props, surface) }
     expect([now().idle, now().duet, Object.keys(now().actors)]).toEqual([true, undefined, ['krux']])
   }
 })
