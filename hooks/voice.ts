@@ -4,6 +4,7 @@
 import type { KruxActivity, KruxMode, KruxModes, KruxScene } from '../types'
 import { shellKind, shellWork } from './shell'
 import type { ShellKind } from './shell'
+import { graphemes } from './terminal-text'
 
 export const DEFAULT_MODES: KruxModes = { persona: true, animacje: true, kowal: true, spacer: false, tlo: false, dzwiek: true, czat: false }
 
@@ -222,7 +223,14 @@ function address(url: unknown): string {
 function clip(text: unknown, size: number): string {
   if (typeof text !== 'string') return ''
   const line = text.replace(/\s+/gu, ' ').trim()
-  return line.length > size ? `${line.slice(0, size - 1)}…` : line
+  if (line.length <= size) return line
+  // Całe grafemy: emoji przecięte w pół zostawiałoby w podpisie znak zastępczy.
+  let kept = ''
+  for (const letter of graphemes(line.slice(0, 2 * size))) {
+    if (kept.length + letter.length > size - 1) break
+    kept += letter
+  }
+  return `${kept}…`
 }
 
 // Scena idzie za rodzajem komendy, tak jak podpis. Komenda, która robi to samo co narzędzie, ma jego

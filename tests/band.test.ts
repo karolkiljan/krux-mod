@@ -293,8 +293,8 @@ test('one nameless orc leaving does not take the other one’s step', async () =
 test('the running list prunes the stage, and Krux’s own tool ends a mate step', async () => {
   let crew = crewAfter(crewAfter(EMPTY_CREW, { kind: 'spawn', member: NIUCH }, 0), { kind: 'spawn', member: MLOT }, 0)
   crew = crewAfter(crew, { kind: 'mate-tool', agentId: 'a1', doing: describeTool('Grep', { pattern: 'x' }, 0) }, 0)
-  expect(crewAfter(crew, { kind: 'running', ids: new Set(['a1', 'a2']) }, 0)).toBe(crew)
-  expect(crewAfter(crew, { kind: 'running', ids: new Set(['a2']) }, 0)).toEqual({ members: [MLOT], bubble: null, cues: [] })
+  expect(crewAfter(crew, { kind: 'gone', ids: new Set(['a3']) }, 0)).toBe(crew)
+  expect(crewAfter(crew, { kind: 'gone', ids: new Set(['a1']) }, 0)).toEqual({ members: [MLOT], bubble: null, cues: [] })
   expect(crewAfter(crew, { kind: 'own-tool', event: null }, 0).bubble).toBe(null)
 })
 

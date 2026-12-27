@@ -10,6 +10,8 @@ import type { ForgeProps } from '../hooks/forge'
 import type { ShaftProps } from '../hooks/shaft'
 import { MATE_VOICE } from '../hooks/mate-voice'
 import { EVENT_HOLD_MS } from '../hooks/mood'
+import { parseOrcaScene } from '../hooks/orca'
+import type { OrcaScene } from '../hooks/orca'
 import { WAY_FRAMES } from '../hooks/spacer'
 import { COMPACT_NOTE, MODES } from '../hooks/voice'
 
@@ -1017,6 +1019,29 @@ test('a mate waiting on his own agent stays on stage, an idle or killed one leav
   expect(members()).toBe(0)
 })
 
+test('a mate sent out while the agent list is on its way stays on stage', async ($, on) => {
+  const state = stateOf(on)
+  const agents: { id: string; status: AgentStatus }[] = [{ id: 'a1', status: 'running' }]
+  let asked = false
+  let answer = () => {}
+  const listed = new Promise<void>(resolve => { answer = resolve })
+  const clock = engine(on, new Map(), { agents, beforeAgentList: async () => {
+    asked = true
+    await listed
+  } })
+  await start($)
+  await $.agent.spawn(spawnOf({ prompt: 'Lont, rozbiórka.', description: 'Lont: rozbiórka' }))
+  const tick = clock.advance(2000)
+  await until(() => asked)
+  // Lista powstała przed Młotem, więc go nie zna; Lonta też już nie ma wśród żywych.
+  agents[0]!.status = 'completed'
+  await $.agent.spawn(spawnOf({ prompt: 'Młot, kuj.', description: 'Młot: kucie' }))
+  answer()
+  await tick
+  await until(() => state('crew')?.members.length === 1)
+  expect(state('crew')?.members.map(member => member.mate)).toEqual(['Młot'])
+})
+
 test('of two tools at once the scene returns to the one still running', async ($, on) => {
   const state = stateOf(on)
   let open = () => {}
@@ -1158,6 +1183,20 @@ test('the pane toggles a mode by hotkey button, saves it and tells the model onl
   expect((await $.prompt.submit({ text: 'dalej', wait: false, origin: ORIGIN })).context).toBeUndefined()
   await ui.press({ key: 'toggle-persona' })
   expect((await $.prompt.submit({ text: 'dalej', wait: false, origin: ORIGIN })).context).toEqual(['Tryb Krux wyłączony: odpowiadaj neutralnie, bez głosu orka.'])
+  expect((await $.prompt.submit({ text: 'dalej', wait: false, origin: ORIGIN })).context).toBeUndefined()
+})
+
+test('the next prompt never carries a persona note that is no longer true', async ($, on) => {
+  engine(on, new Map())
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // Off z panelu, zaraz potem on komendą: komenda mówi modelowi sama, a tamto „wyłączony” przepada.
+  await ui.press({ key: 'toggle-persona' })
+  expect((await command($, 'on')).context).toEqual(['Tryb Krux włączony: od tej tury mów głosem Kruxa z promptu systemowego.'])
+  expect((await $.prompt.submit({ text: 'dalej', wait: false, origin: ORIGIN })).context).toBeUndefined()
+  // Off i on w samym panelu: dla modelu nic się nie zmieniło.
+  await ui.press({ key: 'toggle-persona' })
+  await ui.press({ key: 'toggle-persona' })
   expect((await $.prompt.submit({ text: 'dalej', wait: false, origin: ORIGIN })).context).toBeUndefined()
 })
 
@@ -2400,4 +2439,41 @@ test('the empty prompt drawn before the session starts already knows a saved "of
   saved.delete('mode.persona')
   await draw()
   expect([hints[0], hints[1]?.startsWith('Np. „Krux, ')]).toEqual([null, true])
+})
+
+// Sceny zapisane dla panelu Orca, po kolei.
+function orcaWrites(on: On) {
+  const scenes: OrcaScene[] = []
+  on('fs.write', ($, e) => {
+    scenes.push(parseOrcaScene(e.text)!)
+    return { value: undefined }
+  })
+  return scenes
+}
+
+test('the scene file of a finished session stays finished, also with a write still waiting on the clock', async ($, on) => {
+  const scenes = orcaWrites(on)
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  const clock = engine(on, new Map(), { env: { ORCA_APP_VERSION: '1.4.320', HOME: '/home/morra' } })
+  await start($)
+  await $.turn.start({ text: 'kuj', turnId: 't1' })
+  await clock.advance(1000)
+  expect(scenes.at(-1)).toMatchObject({ ended: false, working: true })
+  // Koniec tury zamawia zapis, a sesja kończy się, zanim zegar go puści.
+  await $.turn.complete({ answer: 'Zrobione.', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1', resume: { id: 's1' } })
+  await clock.advance(1000)
+  expect(scenes.at(-1)).toMatchObject({ ended: true })
+})
+
+test('/clear finishes the scene file of the session it leaves and opens a new one', async ($, on) => {
+  const scenes = orcaWrites(on)
+  on('classic.SessionStart', () => ({}))
+  const clock = engine(on, new Map(), { env: { ORCA_APP_VERSION: '1.4.320', HOME: '/home/morra' } })
+  await start($)
+  await clock.advance(1000)
+  const before = scenes.length
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(1000)
+  expect(scenes.slice(before).map(scene => scene.ended)).toEqual([true, false])
 })

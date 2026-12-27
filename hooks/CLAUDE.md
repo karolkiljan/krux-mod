@@ -53,7 +53,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 |---|---|---|
 | `prompt.compose` | persona `on` | na końcu sekcja `krux-mod:persona`, `scope: session` |
 | `prompt.submit` | cała wiadomość od człowieka (`fromPerson`) to `włącz krux` albo `wyłącz krux` | zapis trybu i jedna neutralna notka w `context` |
-| `prompt.submit` | persona przełączona z panelu `/krux` | ta sama notka, raz, z następnym promptem |
+| `prompt.submit` | persona przełączona z panelu `/krux` | ta sama notka, raz, z następnym promptem; przepada, gdy przedtem panel wróci do poprzedniego stanu albo personę przełączy `/krux` lub fraza |
 | `prompt.submit` | każdy inny tekst | nic: prompt idzie taki, jaki napisał Morra |
 | `session.compact` | wątek główny, persona `on` | `COMPACT_NOTE`: streszczenie bez głosu orka |
 
@@ -62,9 +62,9 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | Zdarzenie | Warunek | Skutek |
 |---|---|---|
 | `session.start` | zawsze | tryby z `$.store`, `prefersReducedMotion`, persona z `voice/`, toast, gdy działa też plugin `krux`, rejestracja `/krux`; po starcie `sweepStore` kasuje klucze starych wersji (`memory.*`, zniesione `mode.*`) |
-| `classic.SessionStart` | `clear`, `resume`, `fork` | tryby, ruch, jasny motyw i tło od nowa, bo te komendy zerują `$.state`, a `session.start` nie wraca |
+| `classic.SessionStart` | `clear`, `resume`, `fork` | tryby, ruch, jasny motyw i tło od nowa, bo te komendy zerują `$.state`, a `session.start` nie wraca; w sesji z Orca dawny plik sceny dostaje przedtem `ended: true` |
 | `state.set` | własny atom sceny, sesja z Orca (`ORCA_APP_VERSION` i `HOME`) | most do Orca: po `ORCA_SCENE_DEBOUNCE` ms jeden zapis pliku sceny (`~/.claude/krux-mod/orca/<id sesji>.json`), tylko przy innej treści niż ostatni udany zapis; poza Orca nic, zmiennych nie czyta drugi raz do nowego startu sesji |
-| `session.end` | sesja z Orca | plik sceny z `ended: true`, więc worker Orca ją pomija |
+| `session.end` | sesja z Orca | plik sceny z `ended: true`, więc worker Orca ją pomija; zapis czekający na zegar przepada |
 | `command.run` `/krux` | argumenty | przełącznik trybu, `status`, `kopalnia` (panel), pomoc albo panel kuźni |
 
 ### Tura i narzędzia
@@ -78,7 +78,7 @@ Arkusz klatek do obejrzenia scen: `npx tsx scripts/act-sheet.ts <scena|plik.ts:E
 | `agent.spawn` | wołane z głównej pętli | kumpel na scenie: z typu (`mateOfType`), potem z imienia w opisie (`mateIn`), inaczej ork bez imienia |
 | `turn.complete` | kumpel | zwój dla Kruxa i zejście ze sceny |
 | `turn.complete` | wątek główny | koniec `working`; tura od `LONG_TURN_MS` woła `tellDone` z zegara: terminal w tle (`focus` równy `blurred`) dostaje powiadomienie systemowe, każdy inny przypadek, także fokus nieznany, przerwana tura i Desktop, toast |
-| zegar `watchCrew` | ktoś stoi na scenie | co 2 s schodzą ci, których `$.agent.list()` nie pokazuje jako żywych (`pending`, `running`, `waiting`): zabity agent nie daje `turn.complete` |
+| zegar `watchCrew` | ktoś stoi na scenie | co 2 s schodzą ci, których `$.agent.list()` nie pokazuje jako żywych (`pending`, `running`, `waiting`), ale tylko z tych, którzy stali tam przed pytaniem o listę: zabity agent nie daje `turn.complete` |
 
 ### Rysowanie
 
