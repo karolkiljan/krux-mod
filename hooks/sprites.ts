@@ -1097,16 +1097,23 @@ export function errandPose(t: number, from: number, route: ErrandRoute, face: Fa
 // `chat`: posiady, obaj przykucają i gadają na zmianę znakami nad głową. `dice`: kości rzucane
 // na podłogę między nimi. `peek`: gość zagaduje o robotę, gospodarz tłumaczy, gość kiwa z uznaniem.
 // `gossip`: pogaduchy w spoczynku, toast na siedząco, przy którym obaj mówią słowami (`gossip.ts`).
-export type DuetKind = 'fence' | 'pass' | 'highfive' | 'argue' | 'toast' | 'tale' | 'debate' | 'council' | 'show' | 'chat' | 'dice' | 'peek' | 'gossip'
+// `mouse`: gość przynosi mysz, a ta wchodzi Kruxowi na głowę. Pory roku: `snow` śnieżka zimą,
+// `sparks` zimne ognie w noc sylwestrową i w Nowy Rok.
+export type DuetKind = 'fence' | 'pass' | 'highfive' | 'argue' | 'toast' | 'tale' | 'debate' | 'council' | 'show' | 'chat' | 'dice' | 'peek' | 'gossip' | 'mouse' | 'snow' | 'sparks'
 export const DUET_GAP = 14
 export const DUET_FRAMES = 32
 // Posiady, kości i pogaduchy trwają dłużej niż zwykła scenka: orkowie siadają, gadają i dopiero wstają.
 export const CHAT_FRAMES = 64
 export const DICE_FRAMES = 44
 export const GOSSIP_FRAMES = 88
+export const MOUSE_FRAMES = 66
+export const SNOW_FRAMES = 58
+export const SPARKS_FRAMES = 52
+
+const LONG_DUETS: Partial<Record<DuetKind, number>> = { chat: CHAT_FRAMES, dice: DICE_FRAMES, gossip: GOSSIP_FRAMES, mouse: MOUSE_FRAMES, snow: SNOW_FRAMES, sparks: SPARKS_FRAMES }
 
 export function duetFrames(kind: DuetKind): number {
-  return kind === 'chat' ? CHAT_FRAMES : kind === 'dice' ? DICE_FRAMES : kind === 'gossip' ? GOSSIP_FRAMES : DUET_FRAMES
+  return LONG_DUETS[kind] ?? DUET_FRAMES
 }
 
 // Znak nad głową: mały biały dymek z jednym obrazkiem zamiast słów. Orkowie gadają nim między
@@ -1347,9 +1354,128 @@ function gossip(t: number): DuetFrame {
   }
 }
 
+// Mysz: gość wyjmuje ją spod fartucha i puszcza na ziemię. Mysz biegnie do Kruxa, wchodzi mu na głowę,
+// rozgląda się tam i wraca do gościa. Krux wstaje z nią ostrożnie i co chwila mruży oczy.
+const MOUSE_LEFT: Frame = ['.m..', '8mmh']
+const MOUSE_RIGHT: Frame = ['..m.', 'hmm8']
+const MOUSE_ON_HEAD: readonly Frame[] = [['', '', '', '.m.m.', '.m8mh'], ['', '', '', '.m.m.', 'hm8m.']]
+const MOUSE_CLIMBS = 20
+const MOUSE_LEAVES = 46
+
+function mouse(t: number): DuetFrame {
+  if (t < 1 || t >= 65) return { host: RIGHT(''), guest: GUEST(''), prop: [] }
+  // W dłoni gościa: ledwie wystaje, potem widać całą.
+  if (t < 6 || t >= 62) return { host: RIGHT(''), guest: GUEST('g'), prop: t < 3 || t >= 64 ? draw(at('m', 12, 2)) : draw([['.m', '8m'], 11, 1]), signs: sign('host', 'ask', t, 3, 6) }
+  if (t < 10 || t >= 58) return { host: SIT(), guest: SIT_GUEST('g'), prop: draw([t < 10 ? MOUSE_LEFT : MOUSE_RIGHT, 9, t === 6 || t === 61 ? 3 : 4]) }
+  if (t < MOUSE_CLIMBS) {
+    // Przystaje w pół drogi i węszy, a potem wskakuje na wyciągniętą rękę.
+    const x = t < 13 ? 8 : 7
+    return { host: SIT(t >= 14 ? 'g' : ''), guest: SIT_GUEST(), prop: draw([MOUSE_LEFT, x, t >= 17 ? 2 : 4]) }
+  }
+  if (t < MOUSE_LEAVES) {
+    const isShut = t % 10 < 3
+    return {
+      host: isShut ? shut(RIGHT('')) : RIGHT(''),
+      guest: t >= 30 ? withTalk(shut(SIT_GUEST()), t) : SIT_GUEST(),
+      prop: [],
+      signs: [{ who: 'host', rows: MOUSE_ON_HEAD[Math.floor(t / 4) % 2]! }, ...sign('guest', 'heart', t, 24, 42)],
+    }
+  }
+  const x = t < 50 ? 7 : t < 54 ? 8 : 9
+  return { host: SIT(t < 50 ? 'g' : ''), guest: SIT_GUEST(t >= 54 ? 'g' : ''), prop: draw([MOUSE_RIGHT, x, t < 49 ? 2 : 4]) }
+}
+
+// Śnieżka: gość ma ją za plecami i trafia Kruxa w głowę, obaj rechoczą, Krux strząsa śnieg, lepi z niego
+// swoją i oddaje. Śnieg siada na głowie jak czapka, a w cieple kuźni topnieje do niczego.
+const SNOW_CAPS: readonly Frame[] = [['', '', '', '', '..j..'], ['', '', '', '', '.jjj.'], ['', '', '', '..jj.', '.jjjj'], ['', '.j..j', 'j....', '..jj.', 'jjjjj']]
+const cap = (who: DuetSign['who'], level: number): DuetSign => ({ who, rows: SNOW_CAPS[level]! })
+const BALL: Frame = ['jj', 'ij']
+
+function snow(t: number): DuetFrame {
+  const stand = { host: RIGHT(''), guest: GUEST(''), prop: [] as Frame }
+  if (t < 1 || t >= 56) return stand
+  if (t < 3) return { ...stand, guest: GUEST('g'), prop: draw(at('j', 12, 3)) }
+  if (t < 8) return { ...stand, guest: GUEST('g'), prop: draw([BALL, 11, t % 4 < 2 ? 2 : 1]), signs: sign('host', 'ask', t, 3, 8) }
+  if (t < 10) return { ...stand, guest: HIGH_GUEST, prop: draw([BALL, 11, 0]) }
+  if (t < 12) return { ...stand, prop: draw([BALL, t === 10 ? 9 : 7, 0]) }
+  // Trafiony: czapka ze śniegu, zamknięte oczy, a gość rechocze.
+  if (t < 24) return { host: t < 17 ? shut(RIGHT('')) : RIGHT(''), guest: laughing(GUEST(''), t, 1, 2).map(row => row.replace(/\.+$/u, '')), prop: [], signs: [cap('host', t < 14 ? 3 : 2)] }
+  // Zbiera śnieg z głowy i lepi.
+  if (t < 27) return { ...stand, host: pad(draw([RIGHT(''), 0, 0], at('g', 6, 1), at('g', 6, 2))), signs: [cap('host', 27 - t - 1)] }
+  if (t < 32) return { ...stand, host: RIGHT('g'), prop: draw([BALL, 7, t % 4 < 2 ? 2 : 1]), signs: sign('guest', 'bang', t, 27, 32) }
+  if (t < 34) return { ...stand, host: HIGH_HOST, prop: draw([BALL, 8, 0]) }
+  if (t < 36) return { ...stand, prop: draw([BALL, t === 34 ? 9 : 11, 0]) }
+  const melting = t < 38 ? 3 : t < 48 ? 2 : t < 51 ? 1 : t < 54 ? 0 : null
+  const signs = melting === null ? [] : [cap('guest', melting)]
+  if (t < 40) return { host: laughing(RIGHT(''), t, 6, 5), guest: shut(GUEST('')), prop: [], signs }
+  if (t < 50) return { host: laughing(RIGHT(''), t, 6, 5), guest: laughing(GUEST(''), t + 1, 1, 2).map(row => row.replace(/\.+$/u, '')), prop: [], signs }
+  return { ...stand, signs }
+}
+
+// Zimne ognie: każdy wyjmuje swój spod fartucha, zapalają je od siebie, unoszą, a z iskier nad głowami
+// robi się rozprysk. Na koniec złote oczy u obu i wypalone druty wracają pod fartuch.
+const BURSTS = (ink: string): readonly Frame[] => [
+  ['', '', '', '', `..${ink}..`],
+  ['', '', `..${ink}..`, `.${ink}j${ink}.`, `..${ink}..`],
+  [`..${ink}..`, `.${ink}.${ink}.`, `${ink}.j.${ink}`, `.${ink}.${ink}.`, `..${ink}..`],
+  [`${ink}.${ink}.${ink}`, '', `${ink}...${ink}`, '', `${ink}.${ink}.${ink}`],
+  [`${ink}...${ink}`, '', '', '', `${ink}...${ink}`],
+]
+const BURST_INKS = ['y', 'd', 'i', 'o'] as const
+const SPARK_SPOTS = [[-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1], [0, 1]] as const
+
+function burst(who: DuetSign['who'], t: number, from: number): DuetSign[] {
+  const age = t - from
+  const n = Math.floor(age / 10)
+  const rows = age < 0 || t >= 42 ? undefined : BURSTS(BURST_INKS[(n * 2 + (who === 'host' ? 0 : 1)) % BURST_INKS.length]!)[Math.floor((age % 10) / 2)]
+  return rows === undefined ? [] : [{ who, rows }]
+}
+
+function sparks(t: number): DuetFrame {
+  if (t < 1 || t >= 51) return { host: RIGHT(''), guest: GUEST(''), prop: [] }
+  if (t < 3 || t >= 48) return { host: RIGHT('g'), guest: GUEST('g'), prop: draw(at('S', 7, 2), at('S', 12, 2)) }
+  const fizz = (x: number, y: number): Layer[] => SPARK_SPOTS.filter((_, i) => (t + i * 2) % 5 < 2).map(([dx, dy], i) => at((t + i) % 2 === 0 ? 'y' : 'o', x + dx, y + dy))
+  // Druty schodzą się końcami, żeby jeden zapalił się od drugiego.
+  if (t < 9) return { host: RIGHT('gg'), guest: GUEST('gg'), prop: draw(at('S', 8, 2), at('S', 11, 2), at('S', 9, 1), at('S', 10, 1), ...(t >= 5 ? [at(t % 2 === 0 ? 'j' : 'y', 9, 0), at(t % 2 === 0 ? 'y' : 'o', 10, 0)] : [])) }
+  if (t >= 42) return { host: proud(RIGHT('g')), guest: proud(GUEST('g')), prop: draw(at('S', 7, 2), at('S', 12, 2), ...(t < 45 ? [at('R', 7, 1), at('R', 12, 1)] : [])) }
+  const talks = t % 20 < 6
+  return {
+    host: proud(talks ? withTalk(HIGH_HOST, t) : HIGH_HOST),
+    guest: proud(talks ? withTalk(HIGH_GUEST, t + 1) : HIGH_GUEST),
+    prop: draw(...fizz(8, 0), ...fizz(11, 0), at('j', 8, 0), at('j', 11, 0)),
+    signs: [...burst('host', t, 12), ...burst('guest', t, 17)],
+  }
+}
+
+// Zabawa na dziś: w zimę śnieżka, w sylwestra i Nowy Rok zimne ognie. Poza porą `null`.
+export function seasonDuet(month: number, day: number): DuetKind | null {
+  if ((month === 12 && day === 31) || (month === 1 && day === 1)) return 'sparks'
+  return month === 12 || month <= 2 ? 'snow' : null
+}
+
+// Gość przychodzi z kuflami albo przybija piątkę, a do Kruxa przy ogniu czasem z opowieścią. Nic nie
+// pojawia się w dłoniach samo: kufle gość przynosi z kwater, do piątki i opowieści rekwizytu nie trzeba.
+// W spoczynku gość przysiada przy ogniu na posiady, na pogaduchy przy kuflu, z opowieścią albo z kośćmi;
+// do Kruxa przy robocie wpada zagadać, co kuje. Pogaduchy, jedyna zabawa ze słowami, wypadają mniej
+// więcej co czwarte odwiedziny.
+// Do złego Kruxa nikt nie przychodzi się bawić: kufel bez słowa albo pytanie. Mysz trafia się rzadko.
+// Zabawa z pory roku (`seasonDuet`) dochodzi w spoczynku do puli jeden raz, a w noc sylwestrową i w Nowy
+// Rok dwa.
+const FIRESIDE_VISITS: readonly DuetKind[] = ['chat', 'gossip', 'chat', 'tale', 'gossip', 'dice', 'highfive', 'mouse']
+const WORK_VISITS: readonly DuetKind[] = ['peek', 'toast', 'highfive', 'peek', 'dice', 'toast']
+const GRIM_VISITS: readonly DuetKind[] = ['toast', 'peek']
+
+// Z czego losuje się zabawa gościa, zanim odpadnie ta z poprzednich odwiedzin.
+export function visitPool(mood: KruxMood | undefined, rest: boolean, today: Date): readonly DuetKind[] {
+  if (mood === 'grumpy') return GRIM_VISITS
+  if (!rest) return WORK_VISITS
+  const season = seasonDuet(today.getMonth() + 1, today.getDate())
+  return season === null ? FIRESIDE_VISITS : [...FIRESIDE_VISITS, ...(season === 'sparks' ? [season, season] : [season])]
+}
+
 // Scenki, które same prowadzą usta (opowieść, dyskusja, narada, pokaz, posiady, zagadywanie): mówią
 // na zmianę według klatki, więc szczęka z dymka nie może im otworzyć drugiej paszczy naraz.
-export const TALKING_DUETS: ReadonlySet<DuetKind> = new Set<DuetKind>(['tale', 'debate', 'council', 'show', 'chat', 'peek'])
+export const TALKING_DUETS: ReadonlySet<DuetKind> = new Set<DuetKind>(['tale', 'debate', 'council', 'show', 'chat', 'peek', 'mouse', 'snow', 'sparks'])
 
 // Klatka scenki `t`. Współrzędne rekwizytu od lewej krawędzi gospodarza.
 export function duetPose(kind: DuetKind, t: number): DuetFrame {
@@ -1362,6 +1488,9 @@ export function duetPose(kind: DuetKind, t: number): DuetFrame {
   if (kind === 'peek') return peek(t)
   if (kind === 'toast') return toast(t)
   if (kind === 'gossip') return gossip(t)
+  if (kind === 'mouse') return mouse(t)
+  if (kind === 'snow') return snow(t)
+  if (kind === 'sparks') return sparks(t)
   const step = Math.floor(t / 3)
   if (kind === 'fence') {
     const up = step % 2 === 1

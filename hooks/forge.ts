@@ -1,7 +1,7 @@
 import type { ClientModule } from 'claude-code'
 
 import type { KruxCue, KruxEvent, KruxMate, KruxMood, KruxSpeaker } from '../types'
-import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, GOSSIP_RETURN, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
+import { CATCH_X, CHEER_FROM, CHEER_TO, CHORES, CUE_FRAMES, DUET_GAP, EMOTE_ROWS, FRAME_MS, GOSSIP_RETURN, MUGS, ORC_GAP, ORC_WIDTH, RISE_FRAMES, SILL_LIFT, SPEAKER_COLOR, TALKING_DUETS, TOAST_HELD, TOAST_RETURN, ANNEX_MIN, WALL_MIN, annexGrid, bandColumns, cartHome, cartPush, cartReach, behind, bubbleAt, canvasColumns, carried, catchStep, caughtScroll, cheerSide, cheers, choreSpot, depthSpot, duetFrames, emoteRows, dayPhase, doorX, dress, duetPose, episodeKit, errandEnd, errandLegs, errandPose, errandSwap, farMugs, farPose, floorHomes, floorStart, frameGrid, hasHearth, headX, hearthProp, kitAt, kitReach, nextEpisode, paint, paneHeat, quartersDoor, roomGrid, runsOf, sameStation, sliceRuns, slotX, stageGrid, stationX, tossFlight, tossFrames, tossGrid, tossScroll, trackArrive, trackBare, trackCold, trackDozing, trackDue, trackFace, trackGrid, trackKit, trackLooping, trackOff, trackOut, trackResume, trackStart, trackTo, visitPool, withCatch, withCue, withEffort, withGaze, withNap, withRegard, withTalk } from './sprites'
 import type { Chore, DuetKind, Emote, Episode, Face, Far, FloorOrc, Heat, Placed, RoomState, Run, StageScene, Track } from './sprites'
 import { FINE_COLORS, SKULL_ROW, fineBubble, fineFloor, fineScene, skullCells } from './fine-scene'
 import type { Sign, Standing } from './fine-scene'
@@ -242,20 +242,11 @@ function visitorOf(frame: number, last: KruxMate | undefined, out?: KruxMate): K
   return pool[hashOf(frame, 1) % pool.length]!
 }
 
-// Gość przychodzi z kuflami albo przybija piątkę, a do Kruxa przy ogniu czasem z opowieścią. Nic nie
-// pojawia się w dłoniach samo: kufle gość przynosi z kwater, do piątki i opowieści rekwizytu nie trzeba.
-// W spoczynku gość przysiada przy ogniu na posiady, na pogaduchy przy kuflu, z opowieścią albo z kośćmi;
-// do Kruxa przy robocie wpada zagadać, co kuje. Pogaduchy, jedyna zabawa ze słowami, wypadają mniej
-// więcej co czwarte odwiedziny.
 // Po zielonych gość przybija piątkę; w spoczynku duma Kruxa trwa do następnej roboty, więc po piątce
-// przychodzi czas na resztę. Do złego Kruxa nikt nie przychodzi się bawić: kufel bez słowa albo pytanie.
-const FIRESIDE_VISITS: readonly DuetKind[] = ['chat', 'gossip', 'chat', 'tale', 'gossip', 'dice', 'highfive']
-const WORK_VISITS: readonly DuetKind[] = ['peek', 'toast', 'highfive', 'peek', 'dice', 'toast']
-const GRIM_VISITS: readonly DuetKind[] = ['toast', 'peek']
-
-function visitKind(krux: Actor, rest: boolean, seed: number, last?: DuetKind): DuetKind {
+// przychodzi czas na resztę.
+function visitKind(krux: Actor, rest: boolean, seed: number, today: Date, last?: DuetKind): DuetKind {
   if (krux.mood === 'proud' && !(rest && last === 'highfive')) return 'highfive'
-  const pool = (krux.mood === 'grumpy' ? GRIM_VISITS : rest ? FIRESIDE_VISITS : WORK_VISITS).filter(kind => kind !== last)
+  const pool = visitPool(krux.mood, rest, today).filter(kind => kind !== last)
   return pool[roll(seed, 2) % pool.length]!
 }
 
@@ -291,7 +282,7 @@ function duetKind(host: Actor, guest: Actor, seed: number): DuetKind {
 }
 
 // Scenki, w których orkowie gadają znakami nad głową.
-const SIGN_DUETS: ReadonlySet<DuetKind> = new Set<DuetKind>(['chat', 'dice', 'peek'])
+const SIGN_DUETS: ReadonlySet<DuetKind> = new Set<DuetKind>(['chat', 'dice', 'peek', 'mouse', 'snow', 'sparks'])
 
 // Słuchacz zerka na mówcę klatkę po nowej linii i patrzy 1,5 s, ale tylko przy co drugiej linii
 // (los z linii i klucza widza): orkowie mają swoją robotę i nie gapią się na każde słowo.
@@ -557,6 +548,8 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   // Krux, który woła hordę albo czeka na nią, nie przyjmuje gości: kumpel jest wtedy w robocie,
   // choćby poza płótnem, i nie może wpaść drugi raz z kwater.
   const hosting = watching !== 'lounge' && watching !== 'horn'
+  // Dzisiejsza data: z niej pora dnia w okienku, święta na ścianie i zabawy z pory roku.
+  const when = new Date(props.now ?? 43_200_000)
   const calling = fetching && !first && layout && hosting && state.duet === undefined && state.visit === undefined && frame >= visitDue && props.orcs.length === 1 && Object.keys(state.actors).length === 1 && ready && meetAt + DUET_GAP <= stage - ORC_WIDTH
   // Obchód: kumpel bez roboty wychodzi z kwater, gdy minął termin; w spoczynku termin daje zegar.
   const strollDue = state.strollDue ?? frame + STROLL_FIRST
@@ -911,7 +904,7 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     const seed = frame + Math.floor((props.now ?? 0) / 1000)
     const face = visitorOf(seed, visitor, stroll?.face)
     const key = `${VISIT}${face}`
-    const kind = visitKind(kruxNow, props.rest, seed, visited)
+    const kind = visitKind(kruxNow, props.rest, seed, when, visited)
     // Krux widzi gościa w drzwiach: odkłada robotę teraz, więc na ziemi zostaje ten sam rekwizyt,
     // za który stanie gość, i idzie mu naprzeciw. Przy ogniu tylko wstaje.
     const track = trackOff(kruxNow.track, frame, true)
@@ -1301,7 +1294,6 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
   }).filter(scene => scene !== null)
   // Ściana reaguje razem z Kruxem: zdarzenie wstrzymane w drodze czeka i tu.
   const felt = krux?.cue !== undefined && krux.cue.held === undefined && frame - krux.cue.at < CUE_FRAMES ? { kind: krux.cue.kind, age: frame - krux.cue.at } : null
-  const when = new Date(props.now ?? 43_200_000)
   const roomState = { feel: felt, alive: !frozen, red: props.red === true, blessed: props.blessed === true, phase: dayPhase(when.getHours(), when.getMonth() + 1), date: { month: when.getMonth() + 1, day: when.getDate() }, taken, door: doorway, ...(chore === undefined ? {} : { chore }) }
   // Znaki nad głowami idą na wierzch: nad orkami, przed ścianą.
   // Ściana pokoju i chodnik to jedno tło: ork w głębi przechodzi z jednego do drugiego bez przerwy.
