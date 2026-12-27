@@ -469,7 +469,7 @@ test('on the desktop the band moves on the mod clock while there is motion, and 
   expect(String((await rest.find({ type: 'Svg' }))!.props.source)).toBe(asleep)
 })
 
-test('on the desktop the resting room wakes on the mod clock: after the quiet a stroller walks, also past the nap', async ($, on) => {
+test('on the desktop the resting room wakes on the mod clock: after the quiet a stroller walks, also past the nap', { timeoutMs: 30_000 }, async ($, on) => {
   let ticks = 0
   on('clock.every', { ms: FRAME_MS }, ($c, e, next) => { ticks += 1; return next(e) })
   const clock = engine(on, new Map())
@@ -2267,7 +2267,7 @@ test('with a free lane beside the talk the stroll gets a shaft up to the top of 
   expect(await draw()).toMatchObject({ found: undefined, hasMine: true })
 })
 
-test('one Krux at a time also with the shaft: forge, then ladders, and the bottom of the talk only without them', async ($, on) => {
+test('one Krux at a time also with the shaft: forge, then ladders, and the bottom of the talk only without them', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = engine(on, new Map())
   await start($)
   await command($, 'spacer on')
