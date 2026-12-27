@@ -950,8 +950,9 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     if ((await read($, modes)).czat) {
       const columns = e.viewport?.columns ?? 0
-      // Tekst zasłania szyb, a ta wiadomość stoi z prawej, więc zostawia mu jego pas.
-      const lane = lanes.has(e.surface) ? shaftLane(columns) : 0
+      // Tekst zasłania szyb, a ta wiadomość stoi z prawej, więc zostawia mu jego pas. Poza pełnym ekranem szybu nie
+      // ma, a jego płótna silnik już nie pyta, więc samo tego nie powie.
+      const lane = lanes.has(e.surface) && e.viewport?.isFullscreen !== false ? shaftLane(columns) : 0
       return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(columns), marginRight: lane, paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
     }
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: MORRA_COLOR, children: [NAMEPLATE.morra] })] })

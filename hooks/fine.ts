@@ -92,7 +92,9 @@ function orc(pose: Pose): string[] {
   const drop = low && !short ? CELL_H : 0
   const rows = [...Array.from({ length: drop }, () => ''), ...headRows(pose), ...bodyRows(pose)].map(row => row.padEnd(ORC_WIDE, '.'))
   const badge = face === null || face === 'Krux' ? undefined : BADGES[face]
-  return badge === undefined ? rows : overlay(rows, badge.rows, badge.x, Math.min(badge.y + drop, rows.length - CELL_H * Math.ceil(badge.rows.length / CELL_H)))
+  if (badge === undefined) return rows
+  // Pędzel Ochry wisi przy tułowiu; na niskim pasie zaczyna się wyżej, żeby zmieścił się cały.
+  return overlay(rows, badge.rows, badge.x, short ? Math.min(badge.y, SHORT_H - badge.rows.length) : badge.y + drop)
 }
 
 // Na niskim pasie mebel sięga twarzy: gdzie zrobiłby w niej dziurę, tam wygrywa twarz.

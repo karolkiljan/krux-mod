@@ -2292,8 +2292,8 @@ test('Morra’s messages leave the shaft its lane, and stay put from turn to tur
   await start($)
   await command($, 'spacer on')
   await command($, 'czat on')
-  const marginOf = async (columns = 120) => {
-    const ui = await $.ui.mount({ plugin: 'krux-mod', component: 'UserMessage', requestId: 'u1', surface: 'terminal', viewport: { columns, rows: 40 }, props: { text: 'Kuj.', origin: { kind: 'composer' }, isExpanded: false } } as never)
+  const marginOf = async (columns = 120, isFullscreen = true) => {
+    const ui = await $.ui.mount({ plugin: 'krux-mod', component: 'UserMessage', requestId: 'u1', surface: 'terminal', viewport: { columns, rows: 40, isFullscreen }, props: { text: 'Kuj.', origin: { kind: 'composer' }, isExpanded: false } } as never)
     const margin = (await ui.find({ key: 'bubble' }))!.props.marginRight
     await ui.unmount()
     return margin
@@ -2305,6 +2305,8 @@ test('Morra’s messages leave the shaft its lane, and stay put from turn to tur
   expect([await marginOf(), (await shaftIn(under))!.columns]).toEqual([20, 20])
   // Szyb szerszy od `SHAFT_MAX_COLUMNS` nie bywa, więc wiadomość nie odsuwa się dalej.
   expect(await marginOf(300)).toBe(26)
+  // Poza pełnym ekranem szybu nie ma, choć nikt go nie odwołał.
+  expect(await marginOf(120, false)).toBe(0)
   // Nowa tura czeka na nowy meldunek płótna, a wiadomość przez ten czas nie skacze.
   await $.turn.start({ text: 'kuj', turnId: 't1' })
   expect(await marginOf()).toBe(20)
