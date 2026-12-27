@@ -1,0 +1,36 @@
+# Testy moda na prawdziwym silniku. Sesje Claude Code w chmurze mają mody wyłączone, więc `claude plugin test`
+# tam nie działa; tutaj nie potrzebuje ani logowania, ani sekretów, ani modelu.
+name: testy
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: testy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  testy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['', refs/pull/83/head]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # Najnowszy, bo taki sam aktualizuje się na komputerze, na którym mod chodzi.
+      - run: npm install -g @anthropic-ai/claude-code@latest && claude --version
+      - run: claude plugin validate --strict .
+      - run: claude plugin test .
+        if: ${{ !cancelled() }}
+      # `pyte` odtwarza ekran: bez niego dziewięć testów zrzutów się pomija.
+      - run: python3 -m venv .venv && .venv/bin/pip install --quiet pyte && node --test tests/scripts-regression.mjs
+        if: ${{ !cancelled() }}
