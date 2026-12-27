@@ -2315,6 +2315,15 @@ test('Morra’s messages leave the shaft its lane, and stay put from turn to tur
   await under.redraw(SHAFT.props)
   expect(await shaftIn(under)).toBeUndefined()
   expect(await marginOf()).toBe(0)
+  // Silnik zdjął warstwę po cichu: pas zwalnia się po turze bez meldunku płótna.
+  await command($, 'spacer on')
+  await under.redraw(SHAFT.props)
+  await under.advance(FRAME_MS)
+  expect(await marginOf()).toBe(20)
+  await under.unmount()
+  await $.turn.start({ text: 'kuj', turnId: 't2' })
+  await $.turn.start({ text: 'kuj', turnId: 't3' })
+  expect(await marginOf()).toBe(0)
 })
 
 test('in Ghostty the head beside a reply and the welcome logo are fine, on as many rows as the old ones', async ($, on) => {
