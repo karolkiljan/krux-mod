@@ -3,7 +3,7 @@
 // Drobny ork jest o wiersz wyższy od dawnego, więc czubkiem głowy zasłania dół sprzętu na ścianie.
 
 import type { Face } from './apron'
-import { FINE_LEFT, FINE_H, FINE_PALETTE, fineFrame } from './fine'
+import { FINE_LEFT, FINE_H, FINE_PALETTE, SHORT_H, fineFrame } from './fine'
 import { FINE_HEARTH_H, fineHearth } from './fine-hearth'
 import { CELL_H, CELL_W, overlay } from './octant'
 import { PALETTE } from './palette'
@@ -136,5 +136,23 @@ export function fineScene(parts: FineScene, room: number): string[] {
   parts.loads.forEach(prop)
   // Znak nad głową siada tuż nad czubkiem, także temu, kto przykucnął albo stoi w głębi.
   for (const sign of parts.signs) scene = stick(scene, sign.rows, sign.x, down((sign.y + sign.rows.length) * 2) - (sign.floor ? WALL_H - TOP : 0))
+  return scene
+}
+
+// Niski pas: sama podłoga, bez ściany, dymka i znaków nad głowami.
+export function fineFloor({ fire, grounded, placed, loads }: Pick<FineScene, 'fire' | 'grounded' | 'placed' | 'loads'>, width: number): string[] {
+  let scene = Array.from({ length: SHORT_H }, () => '.'.repeat(width * 2))
+  if (fire !== null) scene = overlay(scene, fineHearth(fire, true))
+  const prop = (load: Placed) => {
+    const wide = Math.max(0, ...load.rows.map(row => row.length))
+    scene = overlay(scene, fineProps(Array.from({ length: H }, (_, y) => (load.rows[y] ?? '').padEnd(wide, '.')), 0), load.x * 2)
+  }
+  grounded.forEach(prop)
+  for (const orc of placed) {
+    const rows = fineFrame(orc.raw, orc.face, true)
+    if (rows === null) prop(orc)
+    else scene = overlay(scene, rows, orc.x * 2 - FINE_LEFT)
+  }
+  loads.forEach(prop)
   return scene
 }

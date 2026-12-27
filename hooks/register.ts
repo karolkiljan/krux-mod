@@ -7,20 +7,27 @@ import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
 import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
+import { fineFrame, headRows } from './fine'
+import type { Head } from './fine'
+import { FINE_COLORS } from './fine-scene'
+import { FINE_ORC_W } from './fine-walk'
 import Forge from './forge'
 import type { ForgeProps } from './forge'
 import { EMPTY_LORE, recordTool, type Recorded } from './lore'
 import { MATE_VOICE } from './mate-voice'
 import Mine, { MINE_MAX_COLUMNS, MINE_MAX_ROWS } from './mine'
 import { CALM, EVENT_HOLD_MS, mateIn, mateMoodAfter, mateOfType, moodsAfter, moodsTick } from './mood'
+import { CELL_H, octantRuns } from './octant'
 import { MORRA_COLOR } from './palette'
 import { MODE_CELL, NAME_COLUMNS, PAIR_GAP, PANE_HELP, TRADE_COLUMNS, panePlan } from './pane'
 import { MATES, ROSTER } from './roster'
 import { ALARM_COLOR, ANNEX_MIN, FRAME_MS, OK_COLOR, PALETTE, ROOM_ROWS, SPEAKER_COLOR, forgeColumns, runsOf, walkerRows } from './sprites'
+import type { Run } from './sprites'
 import type { ShaftProps } from './shaft'
 import { SHAFT_MAX_COLUMNS, SHAFT_MIN } from './shaft'
 import { SPACER_MIN } from './spacer'
 import type { SpacerProps } from './spacer'
+import { STAND } from './stage'
 import { drawsOctants } from './terminal'
 import { terminalText } from './terminal-text'
 import { FORGE_SOUND } from './sound'
@@ -80,8 +87,13 @@ const FOOT_BARE = 7
 // Tryb `czat`: okienko zostawia wolną co szóstą kolumnę okna po stronie drugiego mówcy. Głowa Kruxa
 // z odstępem ma `CHAT_HEAD` kolumn i w węższym oknie znika, bo zabierałaby miejsce tekstowi.
 const CHAT_HEAD = 8
+// Drobna głowa jest szersza o uszy; odstęp ma tylko od kreski.
+const CHAT_FINE_HEAD = 9
+const CHAT_FACE: Head = { look: 'mid', eye: 'r', frown: false, mouth: 'shut', face: 'Krux' }
 const CHAT_HEAD_COLUMNS = 100
 const chatGap = (columns: number) => Math.floor(columns / 6)
+// Szyb stoi w tym odstępie, przy prawej krawędzi rozmowy.
+const shaftLane = (columns: number) => Math.min(SHAFT_MAX_COLUMNS, chatGap(columns))
 // Kolumny kreski (`quote` ma pustą kolumnę także z prawej) i tabliczki przy odpowiedzi.
 const RULE = 2
 const PLATE = 7
@@ -126,6 +138,9 @@ const inForge = new Set<string>()
 // rozmowy. Czy silnik rysuje tę warstwę, wie tylko płótno, więc samo mówi, że stoi, w każdej turze od
 // nowa: gdy silnik zdejmie ją po cichu, Krux wraca na dół rozmowy, zamiast zniknąć.
 const shafts = new Set<string>()
+// Powierzchnie, które oddały szybowi prawy pas rozmowy. `shafts` pustoszeje co turę, a wiadomości Morry
+// mają przez to nie skakać, więc pas zostaje zajęty, póki szyb ma gdzie stać.
+const lanes = new Set<string>()
 // Kto przyszedł na scenę pod tym `agentId`: wznowiony kumpel wraca pod swoim imieniem.
 const known = new Map<string, KruxMate | null>()
 // Mina mówcy z pierwszego rysunku wiadomości: przerysowany dawny blok jej nie zmienia.
@@ -568,9 +583,9 @@ async function canStroll($: EngineInterface, e: Site, now: KruxModes, isWorking:
   return !(await read($, still)) && !(await isForgeBusy($, isWorking))
 }
 
-// Nieruchome piksele poza płótnem: logo nowej sesji i głowa w trybie `czat`.
-function pixelRows(rows: readonly string[], Box: ClientElements['Box'], Text: ClientElements['Text']): RenderElement[] {
-  return runsOf(rows, 1).map((runs, y) => Box({ key: `krux-${y}`, flexDirection: 'row', children: runs.map(run => Text({ ...(run.color === undefined ? {} : { color: run.color }), ...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor }), children: [run.text] })) }))
+// Nieruchomy Krux poza płótnem: logo nowej sesji i głowa w trybie `czat`.
+function pixelRows(lines: readonly Run[][], Box: ClientElements['Box'], Text: ClientElements['Text']): RenderElement[] {
+  return lines.map((runs, y) => Box({ key: `krux-${y}`, flexDirection: 'row', children: runs.map(run => Text({ ...(run.color === undefined ? {} : { color: run.color }), ...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor }), children: [run.text] })) }))
 }
 
 // Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
@@ -591,11 +606,14 @@ function markForge($: EngineInterface, surface: string, now: KruxModes, data: un
   if (!isIn && now.spacer) $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
-// Szyb stanął albo zniknął: Krux na spacerze zmienia miejsce, więc rysują się oba płótna.
+// Szyb stanął albo zniknął: Krux na spacerze zmienia miejsce, więc rysują się oba płótna, a wiadomości
+// Morry schodzą z pasa albo na niego wracają.
 function markShaft($: EngineInterface, surface: string, isUp: boolean): void {
-  if (isUp === shafts.has(surface)) return
-  if (isUp) shafts.add(surface)
-  else shafts.delete(surface)
+  if (isUp === shafts.has(surface) && isUp === lanes.has(surface)) return
+  for (const marked of [shafts, lanes]) {
+    if (isUp) marked.add(surface)
+    else marked.delete(surface)
+  }
   $.clock.after(0, () => $.ui.invalidate('ui.render'))
 }
 
@@ -707,6 +725,8 @@ export const register: Register = on => {
     if (!isEventful && (await read($, moods)).fade > 0) await update($, moods, () => CALM)
     isEventful = false
     turns += 1
+    // Szyb, który przez całą turę się nie zameldował, zszedł z ekranu po cichu: pas wraca do wiadomości.
+    for (const surface of lanes) if (!shafts.has(surface)) lanes.delete(surface)
     shafts.clear()
     underway.delete(undefined)
     await update($, working, () => true)
@@ -850,13 +870,15 @@ export const register: Register = on => {
     if ((e.viewport?.columns ?? 0) < WELCOME_COLUMNS || !(await modesNow($)).persona) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const { version, model, plan, cwd, agent } = e.props
+    // Obie wersje mają trzy wiersze, tyle co tekst obok.
+    const logo = e.surface === GRID_SURFACE && (await isFine($)) ? octantRuns(fineFrame(STAND, 'Krux', true)!.map(row => row.slice(0, FINE_ORC_W)), FINE_COLORS) : runsOf(walkerRows(0, 'Krux'), 1)
     // W wąskim oknie katalog traci środek, nie koniec: nazwa projektu zostaje.
     const dim = (wrap: 'truncate-end' | 'truncate-middle', parts: readonly (string | null)[]) => Text({ dimColor: true, wrap, children: [parts.filter(Boolean).join(' · ')] })
     return Box({
       flexDirection: 'row',
       columnGap: 2,
       children: [
-        Box({ flexDirection: 'column', flexShrink: 0, children: pixelRows(walkerRows(0, 'Krux'), Box, Text) }),
+        Box({ flexDirection: 'column', flexShrink: 0, children: pixelRows(logo, Box, Text) }),
         Box({
           flexDirection: 'column',
           children: [
@@ -896,7 +918,9 @@ export const register: Register = on => {
     const columns = e.viewport?.columns ?? 0
     const gap = czat ? chatGap(columns) : 0
     const hasRoom = czat && columns >= CHAT_HEAD_COLUMNS
-    const head = hasRoom && opens ? CHAT_HEAD : 0
+    const isDrawnFine = hasRoom && (await isFine($))
+    const indent = isDrawnFine ? CHAT_FINE_HEAD : CHAT_HEAD
+    const head = hasRoom && opens ? indent : 0
     const hasPlate = opens && !czat
     // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
     const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await ruleAt($, e.requestId)] })]
@@ -904,10 +928,12 @@ export const register: Register = on => {
       // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
       // głowy wystawałby pod tekst i trafiał do schowka.
       const text = e.props.text.trim()
-      const room = columns - gap - CHAT_HEAD - 6
+      const room = columns - gap - indent - 6
       const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
+      // Drobna głowa w jednym wierszu to sama czaszka z oczami.
       const rows = walkerRows(0, 'Krux')
-      rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: CHAT_HEAD, marginTop: 1, paddingLeft: 1, children: pixelRows(isLine ? rows.slice(1, 3) : rows.slice(0, 4), Box, Text) }))
+      const lines = isDrawnFine ? octantRuns(headRows(CHAT_FACE).slice(0, isLine ? CELL_H : 2 * CELL_H), FINE_COLORS) : runsOf(isLine ? rows.slice(1, 3) : rows.slice(0, 4), 1)
+      rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: indent, marginTop: 1, paddingLeft: isDrawnFine ? 0 : 1, children: pixelRows(lines, Box, Text) }))
     } else if (hasPlate) {
       // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę.
       rail.push(Box({ key: 'nameplate', height: 1, width: PLATE, flexShrink: 0, marginLeft: -RULE, children: [Text({ bold: true, color: KRUX_COLOR, children: [NAMEPLATE.krux] })] }))
@@ -918,7 +944,7 @@ export const register: Register = on => {
     return Box({
       key: 'reply',
       flexDirection: 'row',
-      marginLeft: hasRoom && !opens ? CHAT_HEAD : 0,
+      marginLeft: hasRoom && !opens ? indent : 0,
       marginRight: gap,
       children: [
         Box({
@@ -940,8 +966,13 @@ export const register: Register = on => {
     if (e.surface !== GRID_SURFACE || !fromPerson(e.props.origin) || !(await read($, modes)).persona) return next(e)
     const theirs = await next(e)
     const { Box, Text } = $.ui.resolve(e)
-    if ((await read($, modes)).czat) {
-      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(e.viewport?.columns ?? 0), paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
+    const { czat, spacer, animacje } = await read($, modes)
+    if (czat) {
+      const columns = e.viewport?.columns ?? 0
+      // Tekst zasłania szyb, a ta wiadomość stoi z prawej, więc zostawia mu jego pas. Poza pełnym ekranem szybu nie
+      // ma, a jego płótna silnik już nie pyta, więc samo tego nie powie.
+      const lane = spacer && animacje && lanes.has(e.surface) && e.viewport?.isFullscreen !== false ? shaftLane(columns) : 0
+      return Box({ flexDirection: 'column', children: [Box({ key: 'bubble', alignSelf: 'flex-end', marginTop: 1, marginLeft: chatGap(columns), marginRight: lane, paddingX: 1, backgroundColor: 'userMessageBackground', children: [Box({ marginTop: -1, children: [theirs] })] })] })
     }
     const plate = Box({ key: 'nameplate', height: 1, marginBottom: -1, children: [Text({ bold: true, color: MORRA_COLOR, children: [NAMEPLATE.morra] })] })
     return Box({ flexDirection: 'column-reverse', children: [theirs, plate] })
@@ -1061,7 +1092,7 @@ export const register: Register = on => {
     const foot = now.persona && now.animacje && (now.kowal || e.props.isWorking) ? FOOT_WITH_BAND : FOOT_BARE
     const height = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - foot)
     const talk = e.viewport?.columns ?? e.props.columns
-    const lane = Math.min(SHAFT_MAX_COLUMNS, chatGap(talk))
+    const lane = shaftLane(talk)
     // Zawsze z miejscem na pas: przy `kowal off` pas staje i znika co turę, a pomosty mają stać.
     const tall = Math.min(UNDERLAY_MAX_ROWS, e.props.rows - FOOT_WITH_BAND)
     const hasShaft = now.persona && now.animacje && now.spacer && now.czat && lane >= SHAFT_MIN.columns && tall >= SHAFT_MIN.rows && !faulted.has('shaft.ts')
