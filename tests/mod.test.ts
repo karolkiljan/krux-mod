@@ -3,6 +3,7 @@ import type { Engine, Mounted, TestBody } from 'claude-code/testing'
 import type { AgentStatus, CommandSpec, PluginState, TurnStepChunk, TurnStepResult } from 'claude-code'
 
 import type { KruxCrew, KruxLore, KruxMate } from '../types'
+import { FINE_PALETTE } from '../hooks/fine'
 import { MATES } from '../hooks/roster'
 import { ALARM_COLOR, FRAME_MS, OK_COLOR, PALETTE, SPEAKER_COLOR, actsFor } from '../hooks/sprites'
 import type { StageScene } from '../hooks/sprites'
@@ -2312,6 +2313,31 @@ test('Morra’s messages leave the shaft its lane, and stay put from turn to tur
   await under.redraw(SHAFT.props)
   expect(await shaftIn(under)).toBeUndefined()
   expect(await marginOf()).toBe(0)
+})
+
+test('in Ghostty the head beside a reply and the welcome logo are fine, on as many rows as the old ones', async ($, on) => {
+  engine(on, new Map(), { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } })
+  await start($)
+  await command($, 'czat on')
+  const draw = async (requestId: string, text: string, isFirstOfReply = true) => {
+    const ui = await $.ui.mount({ plugin: 'krux-mod', component: 'AssistantMessage', requestId, surface: 'terminal', viewport: { columns: 144, rows: 40 }, props: { text, isFirstOfReply } } as never)
+    const found = {
+      rows: (await ui.findAll({ type: 'Box' })).filter(box => String(box.key).startsWith('krux-')).length,
+      width: (await ui.find({ key: 'head' }))?.props.width,
+      left: (await ui.find({ key: 'reply' }))?.props.marginLeft,
+      // Czoło z blaskiem ma tylko drobny Krux.
+      isFine: (await ui.findAll({ type: 'Text' })).some(({ props }) => [props.color, props.backgroundColor].includes(FINE_PALETTE['1'])),
+    }
+    await ui.unmount()
+    return found
+  }
+  expect(await draw('f1', 'Build pad.\nDalej.')).toEqual({ rows: 2, width: 9, left: 0, isFine: true })
+  expect(await draw('f2', 'Build pad.')).toEqual({ rows: 1, width: 9, left: 0, isFine: true })
+  expect(await draw('f3', 'Dalej.', false)).toEqual({ rows: 0, width: undefined, left: 9, isFine: false })
+  const logo = await $.ui.mount({ plugin: 'krux-mod', surface: 'terminal', component: 'Welcome', requestId: 'site:welcome', viewport: { columns: 100, rows: 40 }, props: { version: '2.1.354', model: 'Opus 5.6', plan: 'Claude Max', cwd: '~/kopalnia', agent: null, isLive: true } } as never)
+  expect((await logo.findAll({ type: 'Box' })).filter(box => String(box.key).startsWith('krux-')).length).toBe(3)
+  expect((await logo.findAll({ type: 'Text' })).some(({ props }) => [props.color, props.backgroundColor].includes(FINE_PALETTE['1']))).toBe(true)
+  await logo.unmount()
 })
 
 test('in Ghostty the fine Krux leaves the forge before the one on the ladders shows up', async ($, on) => {
