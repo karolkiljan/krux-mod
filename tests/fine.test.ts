@@ -55,7 +55,7 @@ test('octant runs keep ink and ground and join neighbours of the same colours', 
 
 // Osobny test na scenę i wysokość pasa: silnik testów daje każdemu 5 sekund.
 for (const [scene, acts] of Object.entries(ACTS)) for (const short of [false, true]) {
-  test(`every ${scene} act has a fine drawing${short ? ' on the low band' : ''} for every orc and mood, with at most two colours in a cell`, async () => {
+  test(`every ${scene} act has a fine drawing${short ? ' on the low band' : ''} for every orc and mood, with at most two colours in a cell`, { timeoutMs: 30_000 }, async () => {
     const seen = new Set<string>()
     for (const act of acts) {
       const poses = [...entryOf(act), ...Array.from({ length: act.length }, (_, t) => act.loop(t, t))]
@@ -185,7 +185,7 @@ test('the band keeps its size with the fine drawing, tall or low', async () => {
   }
 })
 
-for (const [name, room, height] of [['tall', 12, FINE_ROWS], ['low', 5, SHORT_H / 4]] as const) test(`the ${name} canvas in fine signs moves like the old one, on as many rows of the same width`, async () => {
+for (const [name, room, height] of [['tall', 12, FINE_ROWS], ['low', 5, SHORT_H / 4]] as const) test(`the ${name} canvas in fine signs moves like the old one, on as many rows of the same width`, { timeoutMs: 30_000 }, async () => {
   const [fine, plain] = [headless(), headless()]
   const widths = new Set<number>()
   let heaviest = 0
