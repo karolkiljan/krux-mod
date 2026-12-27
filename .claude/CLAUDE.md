@@ -13,7 +13,8 @@ voice/persona.md                               persona, jedyny tekst w prompcie 
 agents/*.md                                    Niuch, Piryt i Młot jako typy subagentów `krux-mod:<agent>`
 skills/krux-horda/SKILL.md                     kiedy wołać kumpla i którym typem
 types/index.d.ts                               kontrakt `$.state` (`krux-mod.*`)
-tests/*.test.ts                                testy `claude plugin test`
+tests/*.test.ts                                testy `claude plugin test`; w sesji Claude Code w chmurze mody są wyłączone, więc idą tam przez PR
+.github/workflows/testy.yml                    te same testy w GitHub Actions, przy każdym PR
 tests/scripts-regression.mjs                   testy skryptów, persony, `agents/` i awarii płótna
 scripts/act-sheet.ts, scripts/tui-shot.py      arkusz klatek i zrzut prawdziwego ekranu
 docs/adr/, docs/research/, docs/plans/         decyzje, dawne pomiary i plany (stan z ich daty)

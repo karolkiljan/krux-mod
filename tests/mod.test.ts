@@ -1022,23 +1022,24 @@ test('a mate waiting on his own agent stays on stage, an idle or killed one leav
 test('a mate sent out while the agent list is on its way stays on stage', async ($, on) => {
   const state = stateOf(on)
   const agents: { id: string; status: AgentStatus }[] = [{ id: 'a1', status: 'running' }]
-  let asked = false
+  let ask = () => {}
   let answer = () => {}
+  const asked = new Promise<void>(resolve => { ask = resolve })
   const listed = new Promise<void>(resolve => { answer = resolve })
   const clock = engine(on, new Map(), { agents, beforeAgentList: async () => {
-    asked = true
+    ask()
     await listed
   } })
   await start($)
   await $.agent.spawn(spawnOf({ prompt: 'Lont, rozbiórka.', description: 'Lont: rozbiórka' }))
   const tick = clock.advance(2000)
-  await until(() => asked)
+  await asked
   // Lista powstała przed Młotem, więc go nie zna; Lonta też już nie ma wśród żywych.
   agents[0]!.status = 'completed'
   await $.agent.spawn(spawnOf({ prompt: 'Młot, kuj.', description: 'Młot: kucie' }))
   answer()
   await tick
-  await until(() => state('crew')?.members.length === 1)
+  await clock.settle()
   expect(state('crew')?.members.map(member => member.mate)).toEqual(['Młot'])
 })
 
@@ -2441,39 +2442,43 @@ test('the empty prompt drawn before the session starts already knows a saved "of
   expect([hints[0], hints[1]?.startsWith('Np. „Krux, ')]).toEqual([null, true])
 })
 
-// Sceny zapisane dla panelu Orca, po kolei.
-function orcaWrites(on: On) {
-  const scenes: OrcaScene[] = []
+// Sesja uruchomiona z Orca: jej id i sceny zapisane dla panelu, po kolei.
+function inOrca(on: On) {
+  const orca = { session: 's1', files: [] as { name: string; scene: OrcaScene }[] }
+  on('session.id', () => ({ value: orca.session }))
+  on('session.root', () => ({ value: '/work' }))
   on('fs.write', ($, e) => {
-    scenes.push(parseOrcaScene(e.text)!)
+    orca.files.push({ name: e.path.replace(/^.*\//u, ''), scene: parseOrcaScene(e.text)! })
     return { value: undefined }
   })
-  return scenes
+  return orca
 }
+const ORCA = { ORCA_APP_VERSION: '1.4.320', HOME: '/home/morra' }
 
 test('the scene file of a finished session stays finished, also with a write still waiting on the clock', async ($, on) => {
-  const scenes = orcaWrites(on)
+  const { files } = inOrca(on)
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
-  const clock = engine(on, new Map(), { env: { ORCA_APP_VERSION: '1.4.320', HOME: '/home/morra' } })
+  const clock = engine(on, new Map(), { env: ORCA })
   await start($)
   await $.turn.start({ text: 'kuj', turnId: 't1' })
   await clock.advance(1000)
-  expect(scenes.at(-1)).toMatchObject({ ended: false, working: true })
+  expect(files.at(-1)?.scene).toMatchObject({ ended: false, working: true })
   // Koniec tury zamawia zapis, a sesja kończy się, zanim zegar go puści.
   await $.turn.complete({ answer: 'Zrobione.', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
   await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1', resume: { id: 's1' } })
   await clock.advance(1000)
-  expect(scenes.at(-1)).toMatchObject({ ended: true })
+  expect(files.at(-1)?.scene).toMatchObject({ ended: true })
 })
 
 test('/clear finishes the scene file of the session it leaves and opens a new one', async ($, on) => {
-  const scenes = orcaWrites(on)
+  const orca = inOrca(on)
   on('classic.SessionStart', () => ({}))
-  const clock = engine(on, new Map(), { env: { ORCA_APP_VERSION: '1.4.320', HOME: '/home/morra' } })
+  const clock = engine(on, new Map(), { env: ORCA })
   await start($)
   await clock.advance(1000)
-  const before = scenes.length
+  orca.files.length = 0
+  orca.session = 's2'
   await $.classic.SessionStart({ source: 'clear' })
   await clock.advance(1000)
-  expect(scenes.slice(before).map(scene => scene.ended)).toEqual([true, false])
+  expect(orca.files.map(({ name, scene }) => [name, scene.ended])).toEqual([['s1.json', true], ['s2.json', false]])
 })

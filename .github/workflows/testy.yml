@@ -14,15 +14,10 @@ jobs:
   testy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: ['', refs/pull/83/head]
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
