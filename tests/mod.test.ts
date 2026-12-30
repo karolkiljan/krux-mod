@@ -439,7 +439,9 @@ test('on the desktop the band draws the room as one Svg, square pixels instead o
   const source = String(svg.props.source)
   expect(source.startsWith('<svg')).toBe(true)
   expect(source).toContain(PALETTE.g)
-  expect(source).not.toMatch(/[▀▄█]/u)
+  expect(source).not.toMatch(/[▀▄█\u{1CD00}-\u{1CDE5}]/u)
+  // Ten sam drobny Krux co w Ghostty: cień skóry ma tylko on.
+  expect(source).toContain(FINE_PALETTE[2]!)
   expect(source.length).toBeLessThan(131_072)
   expect(String(svg.props.alt)).toContain('Krux czytać runy')
   // Podpis stoi nad rysunkiem, więc pokój bierze całą szerokość pasa: 120 kolumn, nie 90.
@@ -1287,8 +1289,8 @@ test('on a stroll Krux leaves the forge: one orc floats over the talk, the band 
   const home = await band(true)
   expect([await floats('terminal'), home.orcs]).toEqual([undefined, ['krux']])
   await command($, 'spacer on')
-  expect(await floats('terminal')).toMatchObject({ width: 40, height: 8, props: { fine: false } })
-  expect(await floats('desktop')).toMatchObject({ props: { fine: true } })
+  expect(await floats('terminal')).toMatchObject({ width: 40, height: 8, props: { blocks: false, fine: false } })
+  expect(await floats('desktop')).toMatchObject({ props: { blocks: true, fine: true } })
   // Kuźnia stoi bez niego w tym samym rozmiarze, więc pole wpisywania nie skacze.
   expect(await band(true)).toEqual({ size: home.size, orcs: [], caption: expect.stringMatching(/spacer|nogi|powietrze/u) })
   // Główny ekran terminala nie ma pływającego płótna: tam Krux zostaje przy kowadle.
@@ -1487,7 +1489,9 @@ test('on Desktop the strolling orc is drawn in fractions of a cell, as plain col
   await ui.advance(FRAME_MS * (WAY_FRAMES + 14))
   const pixels = (await ui.findAll({ type: 'Box', in: 'spacer' })).filter(box => box.props.backgroundColor !== undefined)
   expect(pixels.length).toBeGreaterThan(5)
-  expect(pixels.some(box => box.props.height === 0.5)).toBe(true)
+  // Drobny piksel to pół kolumny i ćwierć wiersza.
+  expect(pixels.some(box => box.props.height === 0.25)).toBe(true)
+  expect(pixels.some(box => box.props.width === 0.5)).toBe(true)
   expect(await ui.findAll({ type: 'Text', in: 'spacer' })).toEqual([])
 })
 

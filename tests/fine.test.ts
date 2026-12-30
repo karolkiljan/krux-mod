@@ -18,7 +18,7 @@ import type { DuetKind } from '../hooks/sprites'
 import { STAND, entryOf, moodOf, pad, walker } from '../hooks/stage'
 import { drawsOctants } from '../hooks/terminal'
 import { TILE_PALETTE, fineProps } from '../hooks/tiles'
-import { drawHeadless, headless } from '../hooks/vector'
+import { drawHeadless, headless, svgOf } from '../hooks/vector'
 
 const FACES: readonly Face[] = ['Krux', null, ...MATES]
 
@@ -238,6 +238,46 @@ test('a head stands in front of the lower edge of the bubble, and the words stay
   // Oczy widać mimo ramki.
   expect(rows[2]!.some(run => [run.props.color, (run.props as { backgroundColor?: string }).backgroundColor].includes(PALETTE.r))).toBe(true)
   expect(new Set(text.map(row => [...row].length)).size).toBe(1)
+})
+
+// Piksele dokumentu z `svgOf`, w drobnej siatce: każdy prostokąt ścieżki z powrotem na płótno.
+function painted(source: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [, color, d] of source.matchAll(/<path fill="(#[0-9a-f]{6})" d="([^"]*)"/gu)) {
+    for (const [, x, y, wide, tall] of d!.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)h-\d+z/gu)) {
+      for (let dy = 0; dy < Number(tall); dy += 1) for (let dx = 0; dx < Number(wide); dx += 1) {
+        const at = `${Number(x) + dx},${Number(y) + dy}`
+        if (out.has(at)) throw new Error(`dwa razy ${at}`)
+        out.set(at, color!)
+      }
+    }
+  }
+  return out
+}
+
+test('the desktop paints every fine pixel of the signs exactly once, in its own colour', async () => {
+  const grid = fineFrame(STAND)!
+  const rows = octantRuns(grid, FINE_COLORS).map(runs => ({ type: 'Box', props: { children: runs.map(({ text, ...colors }) => ({ type: 'Text', props: { ...colors, children: [text] } })) } }))
+  const seen = painted(svgOf({ type: 'Box', props: { children: rows } }, 8).source)
+  const wanted = new Map(grid.flatMap((row, y) => [...row].flatMap((cell, x) => (cell === '.' ? [] : [[`${x},${y}`, FINE_COLORS[cell]!] as const]))))
+  expect(seen.size).toBe(wanted.size)
+  for (const [at, color] of wanted) expect([at, seen.get(at)]).toEqual([at, color])
+})
+
+test('the bubble beside the fine orc is a rounded box on the desktop too, and never lies on a head', async () => {
+  const draw = (columns: number, text: string) => {
+    const plan = bandPlan({ ...AT_WORK, members: [], columns, captionAbove: true, fine: true })
+    return svgOf(drawHeadless(Forge as never, { ...plan.stage!.props, still: true, bubble: { key: 'krux', text, speaker: 'Krux' } } as ForgeProps, headless()), 8).source
+  }
+  const box = (source: string) => /<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"/u.exec(source)!.slice(1).map(Number) as [number, number]
+  const beside = draw(90, 'Zaraz stal.')
+  const above = draw(46, 'Bardzo długie zdanie nad kuźnią hordy')
+  for (const source of [beside, above]) expect(source).not.toMatch(/[╭╮╰╯│─┬]/u)
+  expect(beside).toContain('>Zaraz stal.</text>')
+  expect(box(beside)).toEqual([1, 4])
+  // Głowa zaczyna się w wierszu `SKULL_ROW`, czyli 4 jednostki od góry.
+  const [y, tall] = box(above)
+  expect(y + tall).toBeLessThan(4)
 })
 
 test('cutting a row counts columns, so a fine sign is never torn in half', async () => {

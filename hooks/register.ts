@@ -1016,7 +1016,8 @@ export const register: Register = on => {
       waiting: (await read($, waiting)) > 0,
       away: isOut,
       still: isStill,
-      fine: !desk && await isFine($),
+      // Desktop maluje piksele sam (`svgOf`), więc drobny rysunek ma zawsze.
+      fine: desk || await isFine($),
       now: await $.clock.now(),
       columns: e.props.bodyColumns,
       rows: e.props.maxRows,
@@ -1075,7 +1076,7 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { floatColumns, floatRows, isWorking } = e.props
     if (!('Client' in table) || floatColumns < SPACER_MIN.columns || floatRows < SPACER_MIN.rows || !(await canStroll($, e, now, isWorking))) return next(e)
-    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, fine: e.surface === DESK_SURFACE, octants: e.surface !== DESK_SURFACE && await isFine($), waits: inForge.has(e.surface) || shafts.has(e.surface) }
+    const props: SpacerProps = { mood: (await read($, moods)).faces.Krux, outing: turns, blocks: e.surface === DESK_SURFACE, fine: e.surface === DESK_SURFACE || await isFine($), waits: inForge.has(e.surface) || shafts.has(e.surface) }
     const art = table.Client({ key: 'spacer', module: './spacer.ts', props, width: floatColumns, height: floatRows })
     return table.Box({ width: 0, height: 1, children: [table.Box({ position: 'absolute', anchor: 'above', right: 0, children: [art] })] })
   })

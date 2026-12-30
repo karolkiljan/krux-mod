@@ -11,18 +11,19 @@ import type { KruxMood } from '../types'
 import { fineStance } from './fine-walk'
 import type { FineStance } from './fine-walk'
 import { FINE_COLORS } from './fine-scene'
-import { CELL_H, octantRuns } from './octant'
-import { FRAME_MS, PALETTE, runsOf, walkerRows } from './sprites'
+import { CELL_H, CELL_W, octantRuns } from './octant'
+import { FRAME_MS, runsOf, walkerRows } from './sprites'
 import type { Run } from './sprites'
 
 export type SpacerProps = {
   mood: KruxMood
   // Które to wyjście: każde zaczyna się w innym miejscu i idzie inną drogą.
   outing: number
-  // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo półbloki mają tam przerwy.
+  // Powierzchnia rysuje ułamki komórek (Desktop): piksele to prostokąty, bo znaki mają tam przerwy.
+  blocks: boolean
+  // Krux jest drobny jak w kuźni, a przez to większy: na Desktopie i w terminalu, który sam rysuje
+  // oktanty (`terminal.ts`).
   fine: boolean
-  // Terminal sam rysuje oktanty (`terminal.ts`): Krux jest drobny jak w kuźni, a przez to większy.
-  octants: boolean
   // Krux jest jeszcze w kuźni albo chodzi po szybie (`shaft.ts`): dwóch naraz nie ma, więc tu go nie widać.
   waits: boolean
 }
@@ -299,15 +300,15 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
       const seen = JSON.stringify([surface.columns, surface.rows, surface.beneath])
       if (seen !== shapes) {
         shapes = seen
-        world = worldOf(surface.beneath, surface.columns, surface.rows, props.octants ? FINE_BODY : BODY)
+        world = worldOf(surface.beneath, surface.columns, surface.rows, props.fine ? FINE_BODY : BODY)
       }
       const me = stepWalker(now.me, world, beat)
       if (me !== now.me) surface.setState({ ...now, me, beat })
     })
   }
   if (isNews || state.waits !== props.waits) surface.setState({ ...state, told: surface.isMotionReduced, waits: props.waits })
-  const pose = surface.isMotionReduced || props.waits ? null : (props.octants ? finePoseOf : poseOf)(state.me, props.mood, state.beat)
-  const body = props.octants ? FINE_BODY : BODY
+  const pose = surface.isMotionReduced || props.waits ? null : (props.fine ? finePoseOf : poseOf)(state.me, props.mood, state.beat)
+  const body = props.fine ? FINE_BODY : BODY
   surface.onPointer(event => {
     const now = surface.state
     if (event.type !== 'down' || now === undefined || now.me.act.kind === 'hide') return
@@ -315,7 +316,7 @@ const Spacer: ClientModule<SpacerProps, SpacerState> = (props, surface) => {
     if (event.x >= now.me.x - 1 && event.x <= now.me.x + body.wide && y <= now.me.y + 1 && y >= now.me.y - body.tall - 4) surface.setState({ ...now, me: { ...now.me, poked: true } })
   })
   const { Box } = surface.elements
-  return Box({ width: '100%', height: '100%', children: pose === null ? [] : [props.fine ? deskOrc(pose, surface) : props.octants ? octantOrc(pose, surface) : cellOrc(pose, surface)] })
+  return Box({ width: '100%', height: '100%', children: pose === null ? [] : [props.blocks ? deskOrc(pose, surface) : props.fine ? octantOrc(pose, surface) : cellOrc(pose, surface)] })
 }
 
 // Terminal: półbloki, więc rysunek zaczyna się na pełnej komórce.
@@ -342,7 +343,7 @@ function textOrc(lines: readonly Run[][], top: number, left: number, { elements:
   })
 }
 
-// Desktop: jeden prostokąt na każdy poziomy ciąg koloru, przedłużony w dół, póki kolor się powtarza.
+// Desktop: drobny Krux z prostokątów, jeden na każdy poziomy ciąg koloru, przedłużony w dół, póki kolor się powtarza.
 export function blocksOf(rows: readonly string[]): { x: number; y: number; width: number; height: number; cell: string }[] {
   const blocks: { x: number; y: number; width: number; height: number; cell: string }[] = []
   rows.forEach((row, y) => {
@@ -366,9 +367,9 @@ function deskOrc(pose: Pose, { elements: { Box } }: ClientSurface<SpacerState>):
     position: 'absolute',
     top: pose.y / 2,
     left: pose.x,
-    width: BODY.wide,
-    height: pose.rows.length / 2,
-    children: blocksOf(pose.rows).map(block => Box({ position: 'absolute', top: block.y / 2, left: block.x, width: block.width, height: block.height / 2, backgroundColor: PALETTE[block.cell]! })),
+    width: FINE_BODY.wide,
+    height: pose.rows.length / CELL_H,
+    children: blocksOf(pose.rows).map(block => Box({ position: 'absolute', top: block.y / CELL_H, left: block.x / CELL_W, width: block.width / CELL_W, height: block.height / CELL_H, backgroundColor: FINE_COLORS[block.cell]! })),
   })
 }
 
