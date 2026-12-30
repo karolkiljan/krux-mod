@@ -109,16 +109,18 @@ test('the fine Krux shows what he does: he steps, sits lower, shuts his eyes and
   expect([10, 9, 8].map(from => at({ kind: 'sink', at: from }).rows.length)).toEqual([12, 8, 4])
 })
 
-test('only a terminal with octants draws the fine Krux on the talk', () => {
-  const draw = (octants: boolean, fine: boolean) => {
+test('the fine Krux on the talk goes in octants on a terminal and in blocks on the desktop', () => {
+  const draw = (fine: boolean, blocks: boolean) => {
     const surface = { ...headless(), isMotionReduced: false, onPointer: () => {} }
     surface.state = { me: { ...firstWalker(0), x: 4, y: 28, act: { kind: 'stand', until: 99 } }, beat: 1, told: false, waits: false }
-    const props: SpacerProps = { mood: 'calm', outing: 0, fine, octants, waits: false }
+    const props: SpacerProps = { mood: 'calm', outing: 0, blocks, fine, waits: false }
     return JSON.stringify(drawHeadless(Spacer as unknown as (props: SpacerProps, surface: never) => unknown, props, surface))
   }
   // Oktanty z bloku Unicode 16, których dawny rysunek nie ma.
   const hasOctants = (tree: string) => /[\u{1CD00}-\u{1CDE5}]/u.test(tree)
-  expect([draw(true, false), draw(false, false), draw(false, true)].map(hasOctants)).toEqual([true, false, false])
+  expect([draw(true, false), draw(false, false), draw(true, true)].map(hasOctants)).toEqual([true, false, false])
+  // Cień skóry ma tylko drobny rysunek.
+  expect([draw(true, false), draw(false, false), draw(true, true)].map(tree => tree.includes(FINE_COLORS[2]!))).toEqual([true, false, true])
 })
 
 test('a short break between two turns does not bring him out', () => {
