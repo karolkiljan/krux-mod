@@ -7,7 +7,7 @@ import type { BackdropValues } from './backdrop'
 import { CAPTION_COLUMNS, CAPTION_GAP, bandPlan } from './band'
 import { EMPTY_CREW, crewAfter, cuesOf, staysAt } from './crew'
 import type { CrewEvent } from './crew'
-import { fineFrame, headRows } from './fine'
+import { fineFrame, headRows, LINE_HEAD } from './fine'
 import type { Head } from './fine'
 import { FINE_COLORS } from './fine-scene'
 import { FINE_ORC_W } from './fine-walk'
@@ -90,6 +90,7 @@ const CHAT_HEAD = 8
 // Drobna głowa jest szersza o uszy; odstęp ma tylko od kreski.
 const CHAT_FINE_HEAD = 9
 const CHAT_FACE: Head = { look: 'mid', eye: 'r', frown: false, mouth: 'shut', face: 'Krux' }
+const ASKING_FACE: Head = { ...CHAT_FACE, mouth: 'open' }
 const CHAT_HEAD_COLUMNS = 100
 const chatGap = (columns: number) => Math.floor(columns / 6)
 // Szyb stoi w tym odstępie, przy prawej krawędzi rozmowy.
@@ -588,6 +589,14 @@ function pixelRows(lines: readonly Run[][], Box: ClientElements['Box'], Text: Cl
   return lines.map((runs, y) => Box({ key: `krux-${y}`, flexDirection: 'row', children: runs.map(run => Text({ ...(run.color === undefined ? {} : { color: run.color }), ...(run.backgroundColor === undefined ? {} : { backgroundColor: run.backgroundColor }), children: [run.text] })) }))
 }
 
+// Krux wygląda znad okna, w którym Claude pyta albo prosi o zgodę: pasa nad promptem silnik wtedy nie rysuje.
+async function askingHead($: EngineInterface, e: { surface: string }, elements: Pick<ClientElements, 'Box' | 'Text'>): Promise<RenderElement[]> {
+  const { persona, animacje } = await read($, modes)
+  if (e.surface !== GRID_SURFACE || !persona || !animacje) return []
+  const lines = (await isFine($)) ? octantRuns(headRows(ASKING_FACE).slice(0, 2 * CELL_H), FINE_COLORS) : runsOf(walkerRows(0, 'Krux').slice(0, 4), 1)
+  return pixelRows(lines, elements.Box, elements.Text)
+}
+
 // Gdzie jest Krux i czy ma się ruszać. Meldunek o ruchu z systemu liczy się tylko, póki stoi płótno
 // spaceru: bez niego nikt by go nie odwołał, a kuźnia sama pyta swoją powierzchnię.
 async function strollOn($: EngineInterface, e: Site, now: KruxModes, isWorking: boolean): Promise<{ isStill: boolean; isOut: boolean }> {
@@ -847,6 +856,21 @@ export const register: Register = on => {
   })
 
   // Słowo spinnera po orkowemu; to samo słowo przez całą turę.
+  // Sam rysunek nad oknem: treść, odpowiedzi i zgoda należą do silnika.
+  on('ui.render', { component: 'Ask' }, async ($, e, next) => {
+    const theirs = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const head = await askingHead($, e, { Box, Text })
+    return head.length === 0 ? theirs : Box({ key: 'asking', flexDirection: 'column', children: [...head, theirs] })
+  })
+
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const theirs = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const head = await askingHead($, e, { Box, Text })
+    return head.length === 0 ? theirs : Box({ key: 'asking', flexDirection: 'column', children: [...head, theirs] })
+  })
+
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     if (!(await read($, modes)).persona || e.props.message !== null) return next(e)
     return next({ ...e, props: { ...e.props, word: spinnerWord(e.props.mode, e.props.word, (await read($, activity))?.scene) } })
@@ -925,14 +949,13 @@ export const register: Register = on => {
     // Ramka ma pusty wiersz także pod spodem: ten wystaje poza blok (margines `-1`).
     const rail = [Box({ key: 'rule', width: RULE, flexShrink: 0, marginBottom: -1, borderStyle: 'quote', borderColor: RULE_COLOR[await ruleAt($, e.requestId)] })]
     if (head > 0) {
-      // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz same oczy i kły: drugi wiersz
+      // Głowa stoi obok wierszy tekstu. Przy odpowiedzi na jeden wiersz głowa też ma jeden: drugi wiersz
       // głowy wystawałby pod tekst i trafiał do schowka.
       const text = e.props.text.trim()
       const room = columns - gap - indent - 6
       const isLine = !text.includes('\n') && terminalText(text, room + 1).columns <= room
-      // Drobna głowa w jednym wierszu to sama czaszka z oczami.
       const rows = walkerRows(0, 'Krux')
-      const lines = isDrawnFine ? octantRuns(headRows(CHAT_FACE).slice(0, isLine ? CELL_H : 2 * CELL_H), FINE_COLORS) : runsOf(isLine ? rows.slice(1, 3) : rows.slice(0, 4), 1)
+      const lines = isDrawnFine ? octantRuns(isLine ? LINE_HEAD : headRows(CHAT_FACE).slice(0, 2 * CELL_H), FINE_COLORS) : runsOf(isLine ? rows.slice(1, 3) : rows.slice(0, 4), 1)
       rail.unshift(Box({ key: 'head', flexDirection: 'column', flexShrink: 0, width: indent, marginTop: 1, paddingLeft: isDrawnFine ? 0 : 1, children: pixelRows(lines, Box, Text) }))
     } else if (hasPlate) {
       // Po kresce, bo jej pusty wiersz zamalowałby tabliczkę.

@@ -43,6 +43,14 @@ const BADGES: Partial<Record<NonNullable<Face>, { rows: Frame; x: number; y: num
 }
 const ORC_WIDE = 18
 
+// Cała gęba w jednym wierszu komórek, do odpowiedzi na jeden wiersz: czubek, oczy i kły bez żuchwy.
+export const LINE_HEAD: readonly string[] = [
+  '...gggggggggg...',
+  'ggggrrggggrrgggg',
+  '..ggrrtggtrrgg..',
+  '...gggtggtggg...',
+]
+
 // Głowa w dwóch pasmach komórek: niska czaszka z oczami i szeroka żuchwa z kłami. Tak samo na nogach,
 // w przykucu i na czworakach.
 export function headRows({ look, eye, frown, mouth, face }: Head): string[] {

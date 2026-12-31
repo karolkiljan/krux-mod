@@ -112,7 +112,7 @@ const Mine: ClientModule<MineProps, MineState> = (given, surface) => {
     let beat = 0
     surface.every(FRAME_MS, () => {
       const now = surface.state
-      if (now === undefined || now.still) return
+      if (now === undefined || now.still || surface.isWindowFocused === false) return
       beat += 1
       // W spoczynku co trzecie tyknięcie: bez zapisu nie ma rysunku tej samej klatki.
       if (now.calm && beat % REST_EVERY !== 0) return

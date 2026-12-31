@@ -4,7 +4,7 @@ import type { ForgeProps } from '../hooks/forge'
 import Forge from '../hooks/forge'
 import { bandPlan } from '../hooks/band'
 import type { BandInput } from '../hooks/band'
-import { FINE_H, FINE_PALETTE, FINE_W, SHORT_H, fineFrame } from '../hooks/fine'
+import { FINE_H, FINE_PALETTE, FINE_W, SHORT_H, LINE_HEAD, fineFrame } from '../hooks/fine'
 import { fineHearth } from '../hooks/fine-hearth'
 import { FINE_COLORS, FINE_ROWS, fineBubble, fineFar, fineScene, skullCells } from '../hooks/fine-scene'
 import { CALM } from '../hooks/mood'
@@ -295,4 +295,10 @@ test('only Ghostty from 1.2 draws the octants itself', async () => {
   // Orca odpalona z Ghostty dziedziczy jego zmienne, ale rysuje po swojemu; tmux ma własną nazwę.
   expect(drawsOctants({ program: 'ghostty', version: '1.3.1', orca: '1.4.320' })).toBe(false)
   for (const program of ['tmux', 'Apple_Terminal', 'iTerm.app', 'vscode', '', null, undefined]) expect(drawsOctants({ program, version: '9.0' })).toBe(false)
+})
+
+test('the one-row head shows eyes and fangs, on the width of the whole head and with two colours a cell', () => {
+  expect([LINE_HEAD.length, new Set(LINE_HEAD.map(row => row.length)).size, LINE_HEAD[0]!.length]).toEqual([4, 1, 16])
+  expect(crowded(LINE_HEAD)).toEqual([])
+  expect(LINE_HEAD.join('')).toMatch(/r[\s\S]*t/u)
 })

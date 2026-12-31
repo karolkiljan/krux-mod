@@ -1259,6 +1259,8 @@ const Forge: ClientModule<ForgeProps, ForgeState> = (given, surface) => {
     surface.every(FRAME_MS, () => {
       const now = surface.state
       if (now === undefined || now.reduced) return
+      // Okno bez fokusu: klatka zostaje, jaka jest, i nic się nie rysuje. Desktop i Orca fokusu tu nie podają.
+      if (surface.isWindowFocused === false) return
       if (!now.idle) {
         quietTicks = 0
         surface.setState({ ...now, frame: now.frame + 1, snoozing: false })

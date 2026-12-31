@@ -96,8 +96,8 @@ const Underlay: ClientModule<UnderlayProps, UnderlayState> = (given, surface) =>
   const live = !props.still && props.heat >= 1
   const state = surface.state ?? { frame: 0, live }
   if (surface.state === undefined) surface.every(TICK_MS, () => {
-    // W spoczynku bez zapisu, więc bez rysunku.
-    if (surface.state?.live === true) surface.setState({ ...surface.state, frame: surface.state.frame + 1 })
+    // W spoczynku i w oknie bez fokusu bez zapisu, więc bez rysunku.
+    if (surface.state?.live === true && surface.isWindowFocused !== false) surface.setState({ ...surface.state, frame: surface.state.frame + 1 })
   })
   if (surface.state === undefined || state.live !== live) surface.setState({ ...state, live })
   const { Box, Text } = surface.elements
