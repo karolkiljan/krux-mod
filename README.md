@@ -59,6 +59,8 @@ Bez `on`/`off` komenda odwraca tryb. `/krux` działa także w trakcie tury i nie
 - **Rozmowa.** W terminalu tabliczki `⚒ Krux` i `Morra` (Morra to Ty) oraz kreska przy odpowiedzi, zielona po zielonych testach i czerwona po padłych, a zwykła, gdy komenda ukryła wynik. Spinner i linia na końcu tury mówią po orkowemu („Klepano for 5s”), nową sesję wita Krux zamiast maskotki, a puste pole podpowiada przykład.
 - **Kopalnia.** Na Desktopie pełny rysunek za rozmową, z dźwiękiem kuźni i iskrami po kliknięciu w tło. W terminalu przygaszone stemple, lampa i okruchy skały, tylko tam, gdzie ekran jest pusty (motyw `auto` liczy się jako ciemny), a cały żywy przekrój w panelu `/krux kopalnia`, na Desktopie też. Wszędzie ogień rośnie przy robocie, czerwone testy sypią pyłem, a złota ruda znaczy, że Krux dumny.
 - **Koniec długiej tury.** Po turze od 5 minut terminal w tle dostaje powiadomienie systemowe, inaczej wystarcza toast. Desktop ma własne banery.
+- **Pytania.** Gdy Claude w terminalu pyta albo prosi o zgodę, znad okna wygląda głowa Kruxa. Nad prośbą o zgodę widać ją na pełnym ekranie tylko wtedy, gdy zostają puste wiersze.
+- **Okno w tle.** Gdy okno terminala traci fokus, kuźnia i kopalnia stają na ostatniej klatce i nie biorą procesora; po powrocie orkowie idą dalej.
 
 Wszystko to rysunek i dźwięk po stronie interfejsu: nie budzi modelu i nie zużywa tokenów. Ustawienie `prefersReducedMotion: true` w Claude Code albo ograniczony ruch w systemie zatrzymuje ruch. Desktop i terminal rysują każdy po swojemu; gdzie indziej działa sama persona i komendy.
 

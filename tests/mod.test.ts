@@ -108,7 +108,9 @@ function engine(on: On, saved: Map<string, unknown>, extras: Extras = {}) {
     // Silnik zaczyna tekst błędu komendy, która ruszyła, od kodu wyjścia.
     return extras.toolError ? { isError: true as const, result: extras.toolError, text: `Exit code 1\n${extras.toolError}` } : { result: 'ok' }
   })
-  on('ui.render', ($, e) => {
+  on('ui.render', ($, e, next) => {
+    // Okno pytania i zgody rysuje tylko prawdziwy silnik: innej treści pod nimi nie przyjmie.
+    if (e.component === 'Ask' || e.component === 'AskUserQuestion') return next(e)
     const { word, text } = e.props as { word?: string; text?: unknown }
     const body = word ?? (typeof text === 'string' && text !== '' ? text : 'engine')
     return { type: 'Text', props: {}, children: [String(body)] }
@@ -2387,12 +2389,32 @@ test('in Ghostty the head beside a reply and the welcome logo are fine, on as ma
     return found
   }
   expect(await draw('f1', 'Build pad.\nDalej.')).toEqual({ rows: 2, width: 9, left: 0, isFine: true })
-  expect(await draw('f2', 'Build pad.')).toEqual({ rows: 1, width: 9, left: 0, isFine: true })
+  // Jeden wiersz to cała gęba bez czoła, więc bez blasku; szerokość ta sama.
+  expect(await draw('f2', 'Build pad.')).toEqual({ rows: 1, width: 9, left: 0, isFine: false })
   expect(await draw('f3', 'Dalej.', false)).toEqual({ rows: 0, width: undefined, left: 9, isFine: false })
   const logo = await $.ui.mount({ plugin: 'krux-mod', surface: 'terminal', component: 'Welcome', requestId: 'site:welcome', viewport: { columns: 100, rows: 40 }, props: { version: '2.1.354', model: 'Opus 5.6', plan: 'Claude Max', cwd: '~/kopalnia', agent: null, isLive: true } } as never)
   expect((await logo.findAll({ type: 'Box' })).filter(box => String(box.key).startsWith('krux-')).length).toBe(3)
   expect((await logo.findAll({ type: 'Text' })).some(({ props }) => [props.color, props.backgroundColor].includes(FINE_PALETTE['1']))).toBe(true)
   await logo.unmount()
+})
+
+test('Krux looks out over a question and a permission prompt, and never touches what the engine draws there', async ($, on) => {
+  engine(on, new Map(), { env: { TERM_PROGRAM: 'ghostty', TERM_PROGRAM_VERSION: '1.3.1' } })
+  await start($)
+  const heads = async (component: 'Ask' | 'AskUserQuestion', surface: 'terminal' | 'desktop' = 'terminal') => {
+    const props = component === 'Ask' ? { tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' } : { tool: 'AskUserQuestion', questions: [] }
+    const ui = await $.ui.mount({ plugin: 'krux-mod', component, requestId: `site:ask:${component}`, surface, viewport: { columns: 100, rows: 40 }, props } as never)
+    const found = (await ui.findAll({ type: 'Box' })).filter(box => String(box.key).startsWith('krux-')).length
+    await ui.unmount()
+    return found
+  }
+  expect([await heads('Ask'), await heads('AskUserQuestion')]).toEqual([2, 2])
+  expect(await heads('AskUserQuestion', 'desktop')).toBe(0)
+  await command($, 'animacje off')
+  expect([await heads('Ask'), await heads('AskUserQuestion')]).toEqual([0, 0])
+  await command($, 'animacje on')
+  await command($, 'persona off')
+  expect([await heads('Ask'), await heads('AskUserQuestion')]).toEqual([0, 0])
 })
 
 test('in Ghostty the fine Krux leaves the forge before the one on the ladders shows up', async ($, on) => {
